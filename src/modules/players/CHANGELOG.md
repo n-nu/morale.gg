@@ -1,5 +1,11 @@
 # Players changelog
 
+## 2026-11-04 — TKT-20261104-123454-001
+
+- Grouped public Player membership history by canonical Unit identity, with
+  batched Unit presentation, UTC calendar-day service totals, and expandable
+  individual periods; membership records and roster rules are unchanged.
+
 ## 2026-11-03 — TKT-20261103-000051-001
 
 - Added nullable cached Roblox username, validated headshot URL, and sync time
