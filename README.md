@@ -29,14 +29,29 @@ Requires Node.js `>=20.9.0`, npm, and Docker (Desktop or Compose).
 ```bash
 git clone https://github.com/n-nu/morale.gg.git
 cd morale.gg
-npm ci
 cp .env.example .env        # PowerShell: Copy-Item .env.example .env
-docker compose up -d
-npm run db:generate
-npm run db:migrate:deploy
-npm run demo:reset -- --confirm-demo-reset
-npm run dev
+docker compose up
 ```
+
+The Compose app container waits for PostgreSQL, generates Prisma Client, applies
+the migration chain, and starts the Next.js development server. PostgreSQL 16
+uses a persistent `morale_gg_postgres_data` volume. Demo data is not loaded
+automatically.
+
+Useful commands:
+
+| Purpose | Command |
+|---|---|
+| Start | `npm run docker:up:detached` |
+| Stop | `npm run docker:down` |
+| Restart | `npm run docker:restart` |
+| Logs | `npm run docker:logs` |
+| Apply migrations | `npm run db:migrate:deploy` |
+| Reset demo data | `npm run demo:reset -- --confirm-demo-reset` |
+| Lint | `npm run lint` |
+| Type-check | `npm run type-check` |
+| Tests | `npm test` |
+| Production build | `npm run build` |
 
 Open [http://localhost:3000/dev/sign-in](http://localhost:3000/dev/sign-in) (or click **Demo sign-in** in the header) and choose an identity:
 
@@ -126,3 +141,54 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000). For the guided 5-10 minute walkthrough, see [MVP Demonstration](docs/MVP_DEMO.md). Setup and verification commands are listed in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+## CI and merge protection
+
+Pull requests targeting `main` and pushes to `main` run [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+The workflow provides three stable checks:
+
+- `CI / Quality`: npm install, Prisma validate/generate, lint, and type-check
+- `CI / Test`: npm install, Prisma validate/generate, migration deploy/status,
+  an isolated PostgreSQL 16 database, demo fixture setup, and the automated suite
+- `CI / Build`: npm install, Prisma Client generation, and the Next.js production build
+
+The test database is ephemeral and is never the local, staging, or production
+database. CI uses a disposable service container and cancels superseded runs for
+the same pull request or ref.
+
+Repository owner configuration is still required:
+
+1. Open **Settings > Rules > Rulesets** and add a ruleset for `main`.
+2. Require a pull request before merging.
+3. Require status checks `CI / Quality`, `CI / Test`, and `CI / Build`.
+4. Enable **Require branches to be up to date**.
+5. Block force pushes and branch deletion. Conversation resolution is optional
+   for this small team.
+
+This repository cannot verify or claim that live GitHub branch protection is
+enabled. The exact required status names are above.
+
+Browser/E2E tests are currently not blocking pull-request CI. The Playwright
+configuration remains available for dedicated manual/QA runs; it becomes a
+required check only after browser setup is demonstrated to be deterministic.
+
+## Deployment
+
+No hosted deployment provider or live deployment credentials are configured in
+this repository. The architecture documents do not establish Vercel, Render, or
+another production provider. Therefore this repository does not add a pretend
+deployment command or commit provider secrets.
+
+A production deployment, once chosen, must:
+
+- deploy only a commit that passed `CI / Quality`, `CI / Test`, and `CI / Build`;
+- run `prisma migrate deploy` before the application rollout;
+- never run `prisma migrate dev`, `prisma migrate reset`, or `demo:reset`;
+- configure `DATABASE_URL`, `AUTH_SECRET`, Google OAuth credentials, and any
+  provider deployment token in provider/GitHub secrets;
+- perform a lightweight production smoke check.
+
+If the project adopts provider-native Git deployment, provider settings must
+require the CI checks above before or as part of production deployment. Until
+that provider and its settings exist, CD is a documented manual owner action,
+not an active repository workflow.
