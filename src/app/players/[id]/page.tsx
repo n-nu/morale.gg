@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { AuditUnitType } from "@prisma/client";
 
@@ -8,8 +9,6 @@ import { getPlayerAwardManagementData } from "@/modules/units/server/awards";
 import { getPublicUnitPresentationBatch } from "@/modules/units/server/public-presentation";
 import { findPlayerByGameId, getPlayerMemberships } from "@/modules/players/server/queries";
 import { PlayerIdentity } from "@/modules/players/components/player-identity";
-import { MembershipHistory } from "@/modules/players/components/membership-history";
-import { buildMembershipHistoryGroups } from "@/modules/players/components/membership-history-model";
 import { playerIdentityLabel } from "@/modules/players/identity";
 import { getPublicEventPresentationBatch } from "@/modules/events/server/queries";
 import { getPlayerProfileStatistics } from "@/modules/statistics";
@@ -94,7 +93,6 @@ export default async function PlayerPage({
     ...statistics.generalHistory.rows.map(({ eventId }) => eventId),
   ];
   const allUnitIds = [
-    ...memberships.map(({ unitId }) => unitId),
     ...statistics.playerHistory.rows.map(({ unitId }) => unitId),
     ...statistics.commanderHistory.rows.map(({ unitId }) => unitId),
     ...statistics.generalHistory.rows.map(({ unitId }) => unitId),
@@ -103,7 +101,6 @@ export default async function PlayerPage({
     getPublicEventPresentationBatch(allEventIds),
     getPublicUnitPresentationBatch(allUnitIds),
   ]);
-  const membershipHistory = buildMembershipHistoryGroups(memberships, units);
 
   return (
     <>
@@ -152,9 +149,22 @@ export default async function PlayerPage({
           title="Membership history"
           headingLevel={2}
           headingId="membership-history-heading"
-          summary={`${membershipHistory.length} ${membershipHistory.length === 1 ? "Unit" : "Units"}`}
+          summary={`${memberships.length} records`}
         >
-          <MembershipHistory groups={membershipHistory} />
+          {memberships.length ? (
+            <ul className="divide-y divide-edge border-b border-edge">
+              {memberships.map((membership) => (
+                <li key={membership.id} className="py-3">
+                  <Link className="font-semibold text-foreground underline decoration-edge-strong underline-offset-4 hover:text-gold" href={`/units/${membership.unitId}`}>
+                    {membership.unit.name}
+                  </Link>
+                  <p className="mt-1 text-sm text-muted">
+                    Joined {membership.startedAt.toISOString().replace("T", " ").slice(0, 19)} UTC · {membership.endedAt ? `Ended ${membership.endedAt.toISOString().replace("T", " ").slice(0, 19)} UTC` : "Active"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-muted">No membership history.</p>}
         </StatisticsDisclosure>
       </section>
     </>
