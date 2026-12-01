@@ -1,5 +1,18 @@
 # Changelog: Units
 
+## 2026-11-30 — TKT-20261130-221500-001
+
+- Added the website-admin Root Nation bootstrap: `server/root-nations.ts`
+  creates a top-level Unit, its RootUnit designation, the initial Commander
+  (level-0) membership, and the canonical full-root origin permission grants
+  for an existing Auth.js User in one atomic transaction, with duplicate-name
+  protection and existing profile validation.
+- Added the `/admin` dashboard route adapters (overview and
+  `/admin/root-nations`) gated by the ADR-20260915-003 website-administrator
+  allowlist; unauthorized visitors receive 404.
+- Moved the website-account email validator into module validation as
+  `validateWebsiteAccountEmail`; workflow behavior is unchanged.
+
 ## 2026-11-04 - Player profile Award management
 
 - Added a Manage Awards button with an accessible collapsible panel for scoped
