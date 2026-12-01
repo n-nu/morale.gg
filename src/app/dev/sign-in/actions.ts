@@ -12,10 +12,11 @@ import {
   isDevSignInIdentity,
 } from "@/lib/dev-sign-in";
 import { prisma } from "@/lib/prisma";
+import { isStagingAccessEnabled } from "@/lib/staging-access";
 
 export async function devSignInAction(formData: FormData): Promise<void> {
   // Server actions are reachable by ID, so the gate must be re-checked here, not only on the page.
-  if (!isDevSignInEnabled()) {
+  if (!isDevSignInEnabled() || isStagingAccessEnabled()) {
     throw new Error("Development sign-in is disabled.");
   }
 

@@ -29,7 +29,20 @@ npm run test:website-admin
 npm run test:dev-sign-in
 npm run test:auth-nav
 npm run test:demo-seed
+npm run test:staging-access
 ```
+
+For Staging gateway browser verification, run the application with
+`STAGING_ACCESS_ENABLED=true`, `APP_ENV=staging`, and a migrated disposable
+database. Set `QA_STAGING=true` only for the staging-mode Playwright server:
+
+```bash
+npm run test:browser -- tests/browser/staging-access.spec.ts
+```
+
+The browser check verifies gateway gating, invalid-code feedback, valid redemption,
+secure cookie attributes, revocation, and `/dev/sign-in` 404 behavior. The test
+uses only the disposable QA database and removes its temporary grant afterward.
 
 For the database-backed MVP integration surfaces, run these one at a time against the configured local database. They mutate isolated fixture rows and should not be run as parallel files against the same database:
 

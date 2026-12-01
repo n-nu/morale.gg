@@ -1,5 +1,14 @@
 # Changelog: morale.gg
 
+## 2026-11-30
+
+- Date: 2026-11-30
+- Ticket ID: TKT-20261130-200234-001
+- Change: Added a persistent, Staging-only temporary access gateway with keyed-hash code/grant storage, secure server sessions, Owner-admin grant creation/revocation, rate limiting, environment isolation, proxy protection, unit coverage, and browser verification.
+- Reason: Close the canonical Staging deployment to unauthorized visitors without changing application authentication or RBAC.
+- Affected contracts/modules: Repository cross-cutting deployment/authentication infrastructure and Prisma schema. No existing Player, Unit, Event, Audit, or Statistics contract changed.
+- Commit reference: N/A
+
 ## 2026-11-03
 
 - Date: 2026-11-03
