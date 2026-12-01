@@ -176,11 +176,7 @@ export default async function AuditsPage({
                                             <tr className="border-t border-edge">
                                               {[...new Map(audit.statValues.map((entry) => [entry.statDefinitionId, entry])).values()].map((entry) => (
                                                 <td key={entry.statDefinitionId} className="px-3 py-2 text-center">
-                                                  {audit.statValues
-                                                    .filter((value) => value.statDefinitionId === entry.statDefinitionId)
-                                                    .sort((left, right) => left.position - right.position)
-                                                    .map((value) => value.value)
-                                                    .join(entry.separator ?? "")}
+                                                  {entry.value}
                                                 </td>
                                               ))}
                                             </tr>

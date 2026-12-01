@@ -84,3 +84,72 @@ export function GameVersionSelector({
     </label>
   );
 }
+
+export function StandardizedDurationSlider({
+  value = 1,
+}: {
+  value?: number;
+}) {
+  const router = useRouter();
+  const pathname = usePathname() || "/";
+  const searchParams = useSearchParams();
+  const supported = [1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90];
+  const position = supported.indexOf(value);
+
+  const applyDuration = (nextValue: number) => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (nextValue === 1) next.delete("duration");
+    else next.set("duration", String(nextValue));
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  };
+
+  return (
+    <label className="flex min-w-64 flex-col gap-1">
+      <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-faint">
+        Standardized Battle Duration: <strong className="text-foreground">{value} min</strong>
+      </span>
+      <input
+        type="range"
+        min="0"
+        max={String(supported.length - 1)}
+        step="1"
+        value={position >= 0 ? position : 0}
+        onChange={(event) => applyDuration(supported[Number(event.target.value)] ?? 1)}
+        aria-label="Standardized Battle Duration"
+        className="accent-gold"
+      />
+      <span className="text-xs text-muted">
+        Scales displayed equivalents; it does not change eligible Events or rankings.
+      </span>
+    </label>
+  );
+}
+
+export function LowSampleToggle({
+  hideLowSamples = true,
+}: {
+  hideLowSamples?: boolean;
+}) {
+  const router = useRouter();
+  const pathname = usePathname() || "/";
+  const searchParams = useSearchParams();
+
+  const applyLowSamplePolicy = (checked: boolean) => {
+    const next = new URLSearchParams(searchParams.toString());
+    if (checked) next.delete("low");
+    else next.set("low", "show");
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  };
+
+  return (
+    <label className="flex min-h-10 items-center gap-2 text-sm font-semibold text-foreground">
+      <input
+        type="checkbox"
+        checked={hideLowSamples}
+        onChange={(event) => applyLowSamplePolicy(event.target.checked)}
+        className="accent-gold"
+      />
+      <span title="Hide entries with fewer than 15 qualifying Events.">Hide Low Samples</span>
+    </label>
+  );
+}

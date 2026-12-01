@@ -58,12 +58,11 @@ function numericFormValue(data: FormData, name: string): number {
 
 function dynamicStatFormValues(data: FormData) {
   return [...data.entries()].flatMap(([name, value]) => {
-    const match = /^stat:(.+):(\d+)$/u.exec(name);
+    const match = /^stat:(.+)$/u.exec(name);
     if (!match) return [];
     const text = typeof value === "string" ? value.trim() : "";
     return [{
       statDefinitionId: match[1],
-      position: Number(match[2]),
       value: text === "" ? Number.NaN : Number(text),
     }];
   });

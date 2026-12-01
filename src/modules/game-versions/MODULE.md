@@ -23,14 +23,12 @@ previously snapshotted assignments before any reclassification.
 
 Existing Tickets and legacy Audit columns remain authoritative and unchanged.
 Dynamic values are not backfilled or synchronized with those fields. Tickets
-are independent of dynamic definitions. Definitions describe primitive
-integer values and layout only; there are no scoring formulas. Only known
-Legacy definitions are seeded; Formation Scoring definitions await confirmed
-scoreboard semantics. Value positions
-are zero-based; callers validate value counts with `validateStatValues`.
-Final Audit values are immutable, and composite foreign keys prevent using a
-definition from another version. Definitions referenced by observations must
-be preserved; this foundation does not implement admin or Audit UI.
+are independent of dynamic definitions. Each definition owns one primitive
+integer observation; `displayGroup` is presentation-only. There are no scoring
+formulas or value separators. Formation Scoring composite observations were
+split into stable independent keys during migration. Routs and Overrun meanings
+remain unresolved. Final Audit values are immutable, and composite foreign keys
+prevent using a definition from another version.
 
 Boundary: BCR-20261201-015; decision: ADR-20261201-012.
 

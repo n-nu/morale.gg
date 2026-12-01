@@ -222,7 +222,13 @@ export function LeaderboardView({ query, data }: { query: LeaderboardQuery; data
   const partition = definition.partitioned
     ? data.partitions.find((candidate) => candidate.unitType === query.unitType)
     : data.partitions[0];
-  const rows = rankLeaderboardRows(partition?.rows ?? [], query.sort, query.dir);
+  const eligibleRows = query.hideLowSamples !== false
+    ? (partition?.rows ?? []).filter((row) => {
+        const events = row.metrics.events;
+        return events?.kind === "count" ? events.value >= 15 : true;
+      })
+    : (partition?.rows ?? []);
+  const rows = rankLeaderboardRows(eligibleRows, query.sort, query.dir);
   const sortColumn = definition.columns.find((column) => column.key === query.sort);
   const branch = definition.partitioned && query.unitType ? LEADERBOARD_UNIT_TYPE_LABELS[query.unitType as LeaderboardUnitType] : null;
   const windowPhrase = STATISTICS_WINDOW_PHRASES[query.window];

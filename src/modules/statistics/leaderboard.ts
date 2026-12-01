@@ -45,6 +45,7 @@ async function getPlayersBoard(window: StatisticsWindow, now: Date, gameVersionI
           subject: playerSubject(player.gamePlayerId),
           metrics: {
             audits: { kind: "count", value: stats.auditAppearances },
+            events: { kind: "count", value: player.distinctEvents },
             kills: { kind: "count", value: stats.totals.kills },
             deaths: { kind: "count", value: stats.totals.deaths },
             assists: { kind: "count", value: stats.totals.assists },
@@ -68,6 +69,7 @@ async function getCommandersBoard(window: StatisticsWindow, now: Date, gameVersi
           subject: playerSubject(player.gamePlayerId),
           metrics: {
             battles: { kind: "count", value: stats.battlesCommanded },
+            events: { kind: "count", value: stats.distinctEvents ?? stats.battlesCommanded },
             kd: { kind: "ratio", ratio: stats.killDeathRatio },
             kills: { kind: "count", value: stats.totals.kills },
             tickets: { kind: "count", value: stats.totals.tickets },
@@ -111,6 +113,7 @@ async function getUnitsBoard(window: StatisticsWindow, now: Date, gameVersionId?
           subject: { kind: "unit", unitId: unit.unitId, unitName: unit.unitName || "Unnamed Unit" },
           metrics: {
             audits: { kind: "count", value: stats.auditCount },
+            events: { kind: "count", value: stats.distinctEvents ?? stats.auditCount },
             kd: { kind: "ratio", ratio: stats.killDeathRatio },
             kills: { kind: "count", value: stats.totals.kills },
             deaths: { kind: "count", value: stats.totals.deaths },

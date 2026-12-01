@@ -177,13 +177,12 @@ test("public Unit leaderboard orders metrics and keeps per-Player averages secon
       flagLosses: 2,
       stars: 3,
       dynamicStats: [{
-        definitionId: "flags",
-        key: "flags",
-        label: "Flags",
+        definitionId: "flags-captured",
+        key: "flags_captured",
+        label: "Flags Captured",
         sortOrder: 0,
-        valueCount: 2,
-        separator: " / ",
-        positions: [{ position: 0, value: 3 }, { position: 1, value: 2 }],
+        displayGroup: "Flags",
+        value: 3,
       }],
     },
     players: [],
@@ -200,13 +199,12 @@ test("public Unit leaderboard orders metrics and keeps per-Player averages secon
       DEFENDER: null,
     }}
     dynamicDefinitions={[{
-      definitionId: "flags",
-      key: "flags",
-      label: "Flags",
+      definitionId: "flags-captured",
+      key: "flags_captured",
+      label: "Flags Captured",
       sortOrder: 0,
-      valueCount: 2,
-      separator: " / ",
-      positions: [],
+      displayGroup: "Flags",
+      value: 0,
     }]}
   />);
   const headers = [...html.matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map((match) => match[1]);

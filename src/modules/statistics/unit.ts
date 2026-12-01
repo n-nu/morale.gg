@@ -30,6 +30,7 @@ export type UnitPerformanceTotals = {
 export type UnitPerformanceByType = {
   unitType: AuditUnitType;
   auditCount: number;
+  distinctEvents?: number;
   totals: Omit<UnitPerformanceTotals, "playerCount">;
   averagePerAudit: Omit<UnitPerformanceTotals, "playerCount">;
   killDeathRatio: RatioMetric;
@@ -70,6 +71,7 @@ export type AverageUnitPerformance = {
 };
 
 type RawObservation = {
+  eventId: string;
   representedUnitId: string;
   unitType: AuditUnitType | null;
   playerResults: Array<{ kills: number; deaths: number; assists: number }>;
@@ -100,19 +102,20 @@ function addObservationToTotals(totals: UnitPerformanceTotals, observation: RawO
   totals.playerCount += observation.playerResults.length;
 }
 
-function summarizeByType(observations: RawObservation[]): Map<AuditUnitType, { auditCount: number; totals: UnitPerformanceTotals }> {
-  const results = new Map<AuditUnitType, { auditCount: number; totals: UnitPerformanceTotals }>();
+function summarizeByType(observations: RawObservation[]): Map<AuditUnitType, { auditCount: number; eventIds: Set<string>; totals: UnitPerformanceTotals }> {
+  const results = new Map<AuditUnitType, { auditCount: number; eventIds: Set<string>; totals: UnitPerformanceTotals }>();
   for (const observation of observations) {
     if (observation.unitType === null) continue;
-    const aggregate = results.get(observation.unitType) ?? { auditCount: 0, totals: emptyTotals() };
+    const aggregate = results.get(observation.unitType) ?? { auditCount: 0, eventIds: new Set<string>(), totals: emptyTotals() };
     aggregate.auditCount += 1;
+    aggregate.eventIds.add(observation.eventId);
     addObservationToTotals(aggregate.totals, observation);
     results.set(observation.unitType, aggregate);
   }
   return results;
 }
 
-function toPerformanceByType(typeMap: Map<AuditUnitType, { auditCount: number; totals: UnitPerformanceTotals }>): UnitPerformanceByType[] {
+function toPerformanceByType(typeMap: Map<AuditUnitType, { auditCount: number; eventIds: Set<string>; totals: UnitPerformanceTotals }>): UnitPerformanceByType[] {
   return [...typeMap.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([unitType, aggregate]) => {
     const totals = {
       kills: aggregate.totals.kills,
@@ -126,6 +129,7 @@ function toPerformanceByType(typeMap: Map<AuditUnitType, { auditCount: number; t
     return {
       unitType,
       auditCount: aggregate.auditCount,
+      distinctEvents: aggregate.eventIds.size,
       totals,
       averagePerAudit: Object.fromEntries(
         Object.entries(totals).map(([key, value]) => [key, value / aggregate.auditCount]),

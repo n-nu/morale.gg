@@ -17,8 +17,7 @@ type AuditEditorProps = {
     id: string;
     key: string;
     label: string;
-    valueCount: number;
-    separator: string | null;
+    displayGroup: string | null;
   }>;
 };
 
@@ -147,23 +146,14 @@ export function AuditEditor({ auditId, submitAction, previewAction, statDefiniti
               <tr className="border-t border-edge">
                 {statDefinitions.map((definition) => (
                   <td key={definition.id} className="px-3 py-3">
-                    <div className="flex items-center justify-center gap-1">
-                      {Array.from({ length: definition.valueCount }, (_, position) => (
-                        <span key={position} className="contents">
-                          {position > 0 && definition.separator ? (
-                            <span aria-hidden="true" className="text-muted">{definition.separator}</span>
-                          ) : null}
-                          <input
-                            name={`stat:${definition.id}:${position}`}
-                            required
-                            min="0"
-                            type="number"
-                            aria-label={`${definition.label} value ${position + 1}`}
-                            className="w-16 rounded border border-edge bg-surface-2 px-2 py-2 text-center"
-                          />
-                        </span>
-                      ))}
-                    </div>
+                        <input
+                          name={`stat:${definition.id}`}
+                          required
+                          min="0"
+                          type="number"
+                          aria-label={definition.label}
+                          className="w-20 rounded border border-edge bg-surface-2 px-2 py-2 text-center"
+                        />
                   </td>
                 ))}
               </tr>

@@ -23,9 +23,8 @@ export type EventBattleDynamicStat = {
   key: string;
   label: string;
   sortOrder: number;
-  valueCount: number;
-  separator: string | null;
-  positions: Array<{ position: number; value: number }>;
+  displayGroup: string | null;
+  value: number;
 };
 
 export type EventBattlePlayerResult = {
@@ -131,11 +130,9 @@ function buildAtomicUnit(
       key: stat.key,
       label: stat.label,
       sortOrder: stat.sortOrder,
-      valueCount: stat.valueCount,
-      separator: stat.separator,
-      positions: [],
+      displayGroup: stat.displayGroup,
+      value: stat.value,
     };
-    aggregate.positions.push({ position: stat.position, value: stat.value });
     dynamicStatsById.set(stat.statDefinitionId, aggregate);
   }
   const dynamicStats = [...dynamicStatsById.values()]
@@ -282,9 +279,8 @@ export async function getEventBattleStatistics(eventId: string): Promise<EventBa
       key: definition.key,
       label: definition.label,
       sortOrder: definition.sortOrder,
-      valueCount: definition.valueCount,
-      separator: definition.separator,
-      positions: [],
+      displayGroup: definition.displayGroup,
+      value: 0,
     })),
     sideSummaries: {
       ATTACKER: sideSummary(allUnits, "ATTACKER"),

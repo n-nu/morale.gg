@@ -31,6 +31,7 @@ type RawTotals = {
 export type CommanderUnitStatistics = {
   unitType: AuditUnitType;
   battlesCommanded: number;
+  distinctEvents?: number;
   totals: Omit<RawTotals, "playerCount">;
   killDeathRatio: RatioMetric;
   averagesPerBattle: RawTotals;
@@ -68,13 +69,14 @@ function addObservationTotals(totals: RawTotals, observation: {
 export function buildCommanderPlayerStatistics(
   observations: readonly EffectiveFinalizedAuditObservation[],
 ): CommanderPlayerStatistics[] {
-  const aggregates = new Map<string, Map<AuditUnitType, { battles: number; totals: RawTotals }>>();
+  const aggregates = new Map<string, Map<AuditUnitType, { battles: number; eventIds: Set<string>; totals: RawTotals }>>();
 
   for (const observation of observations) {
     if (observation.commanderGamePlayerId === null || observation.unitType === null) continue;
     const byType = aggregates.get(observation.commanderGamePlayerId) ?? new Map();
-    const aggregate = byType.get(observation.unitType) ?? { battles: 0, totals: emptyTotals() };
+    const aggregate = byType.get(observation.unitType) ?? { battles: 0, eventIds: new Set<string>(), totals: emptyTotals() };
     aggregate.battles += 1;
+    aggregate.eventIds.add(observation.eventId);
     addObservationTotals(aggregate.totals, observation);
     byType.set(observation.unitType, aggregate);
     aggregates.set(observation.commanderGamePlayerId, byType);
@@ -98,6 +100,7 @@ export function buildCommanderPlayerStatistics(
       return {
         unitType,
         battlesCommanded: aggregate.battles,
+        distinctEvents: aggregate.eventIds.size,
         totals,
         killDeathRatio: deriveRatio(totals.kills, totals.deaths, "K"),
         averagesPerBattle,

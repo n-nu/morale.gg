@@ -99,6 +99,7 @@ export const LEADERBOARD_BOARD_DEFINITIONS: Record<LeaderboardBoard, Leaderboard
     defaultSort: "kills",
     columns: [
       { key: "audits", label: "Audits", description: "Finalized Audit appearances in this branch" },
+      { key: "events", label: "Events", description: "Distinct qualifying Events" },
       { key: "kills", label: "K", description: "Total kills" },
       { key: "deaths", label: "D", description: "Total deaths" },
       { key: "assists", label: "A", description: "Total assists" },
@@ -116,6 +117,7 @@ export const LEADERBOARD_BOARD_DEFINITIONS: Record<LeaderboardBoard, Leaderboard
     defaultSort: "battles",
     columns: [
       { key: "battles", label: "Battles", description: "Battles commanded" },
+      { key: "events", label: "Events", description: "Distinct qualifying Events" },
       { key: "kd", label: "Unit K/D", description: "Commanded unit's total kills ÷ total deaths" },
       { key: "kills", label: "Kills", description: "Commanded unit's total kills" },
       { key: "tickets", label: "Tickets", description: "Total tickets" },
@@ -151,6 +153,7 @@ export const LEADERBOARD_BOARD_DEFINITIONS: Record<LeaderboardBoard, Leaderboard
     defaultSort: "kd",
     columns: [
       { key: "audits", label: "Audits", description: "Finalized Audits attributed directly to this Unit" },
+      { key: "events", label: "Events", description: "Distinct qualifying Events" },
       { key: "kd", label: "K/D", description: "Total kills ÷ total deaths" },
       { key: "kills", label: "Kills", description: "Total kills" },
       { key: "deaths", label: "Deaths", description: "Total deaths" },
@@ -172,6 +175,9 @@ export type LeaderboardQuery = {
   unitType: LeaderboardUnitType | null;
   sort: string;
   dir: SortDirection;
+  standardizedMinutes?: number;
+  hideLowSamples?: boolean;
+  eventType?: string;
 };
 
 type SearchParamValue = string | string[] | undefined;
@@ -200,10 +206,20 @@ export function parseLeaderboardQuery(
 
   const dir: SortDirection = firstValue(params.dir)?.trim().toLowerCase() === "asc" ? "asc" : "desc";
   const gameVersionId = firstValue(params.version)?.trim();
-
-  return gameVersionId
-    ? { window, gameVersionId, board, unitType, sort, dir }
-    : { window, board, unitType, sort, dir };
+  const rawDuration = Number(firstValue(params.duration) ?? "");
+  const standardizedMinutes = [1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90].includes(rawDuration)
+    ? rawDuration
+    : undefined;
+  const rawHideLowSamples = firstValue(params.low)?.trim().toLowerCase();
+  const hideLowSamples = rawHideLowSamples === "show" ? false : rawHideLowSamples === "hide" ? true : undefined;
+  const eventType = firstValue(params.eventType)?.trim() || undefined;
+  const base = { window, ...(gameVersionId ? { gameVersionId } : {}), board, unitType, sort, dir };
+  return {
+    ...base,
+    ...(standardizedMinutes !== undefined ? { standardizedMinutes } : {}),
+    ...(hideLowSamples !== undefined ? { hideLowSamples } : {}),
+    ...(eventType ? { eventType } : {}),
+  };
 }
 
 /** The branch to show: the requested one, else the first branch with results. */
@@ -234,6 +250,9 @@ export function leaderboardHref(query: LeaderboardQuery, overrides: Partial<Lead
   }
   if (next.sort !== LEADERBOARD_BOARD_DEFINITIONS[next.board].defaultSort) params.set("sort", next.sort);
   if (next.dir !== "desc") params.set("dir", next.dir);
+  if (next.standardizedMinutes && next.standardizedMinutes !== 1) params.set("duration", String(next.standardizedMinutes));
+  if (next.hideLowSamples === false) params.set("low", "show");
+  if (next.eventType) params.set("eventType", next.eventType);
   const search = params.toString();
   return search ? `/leaderboard?${search}` : "/leaderboard";
 }

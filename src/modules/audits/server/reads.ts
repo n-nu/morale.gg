@@ -11,7 +11,7 @@ export type AuditRead = {
   flagCaptures: number | null;
   flagLosses: number | null;
   stars: number | null;
-  statValues: Array<{ statDefinitionId: string; key: string; label: string; separator: string | null; position: number; value: number }>;
+  statValues: Array<{ statDefinitionId: string; key: string; label: string; displayGroup: string | null; value: number }>;
   results: Array<{
     playerId: string;
     gamePlayerId: string;
@@ -33,7 +33,7 @@ export async function getAuditForAtomicUnit(
     include: {
       playerResults: { include: { player: { select: { playerId: true } } }, orderBy: { kills: "desc" } },
       roles: { include: { player: { select: { playerId: true } } }, orderBy: { role: "asc" } },
-      statValues: { include: { statDefinition: true }, orderBy: [{ statDefinitionId: "asc" }, { position: "asc" }] },
+      statValues: { include: { statDefinition: true }, orderBy: { statDefinitionId: "asc" } },
     },
   });
 
@@ -53,8 +53,7 @@ export async function getAuditForAtomicUnit(
       statDefinitionId: entry.statDefinitionId,
       key: entry.statDefinition.key,
       label: entry.statDefinition.label,
-      separator: entry.statDefinition.separator,
-      position: entry.position,
+      displayGroup: entry.statDefinition.displayGroup,
       value: entry.value,
     })),
     results: audit.lifecycle === "FINAL"
@@ -77,8 +76,7 @@ export type AuditStatDefinitionRead = {
   key: string;
   label: string;
   sortOrder: number;
-  valueCount: number;
-  separator: string | null;
+  displayGroup: string | null;
   notes: string | null;
 };
 
@@ -98,7 +96,7 @@ export async function getAuditStatDefinitionsForAtomicUnit(
   const gameVersionId = atomicUnit.eventParticipation.event.gameVersionId;
   return prisma.gameStatDefinition.findMany({
     where: { gameVersionId, active: true },
-    select: { id: true, key: true, label: true, sortOrder: true, valueCount: true, separator: true, notes: true },
+    select: { id: true, key: true, label: true, sortOrder: true, displayGroup: true, notes: true },
     orderBy: { sortOrder: "asc" },
   });
 }

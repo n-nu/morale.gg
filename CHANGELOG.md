@@ -2,6 +2,17 @@
 
 ## 2026-12-01 (game update versioning)
 
+- Change: Refined dynamic scoreboard statistics into independent numeric
+  observations, added canonical equal-weight per-Event per-minute rate helpers,
+  enforced all active Audit observations at finalization, and added
+  standardized-duration and low-sample controls to the Leaderboard.
+- Reason: Remove composite value-count/separator storage and establish a shared
+  duration-normalized methodology without changing raw observations.
+- Invariants: Missing observations remain missing; explicit zero is valid;
+  invalid or missing battle durations are excluded; the slider scales display
+  equivalents only and never changes ranking populations.
+- Records: BCR-20261201-015 and ADR-20261201-012.
+
 - Change: Added the Game Update version foundation, normalized version-specific
   scoreboard definitions and Audit values, Legacy/current bootstrap, admin
   `/admin/game` configuration, update-aware Audit entry, and centralized

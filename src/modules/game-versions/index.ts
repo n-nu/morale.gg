@@ -78,12 +78,13 @@ export function intersectRanges(
 }
 
 export function validateStatValues(
-  definition: { valueCount: number },
+  _definition: { key: string },
   values: readonly number[],
 ): void {
-  if (!Number.isSafeInteger(definition.valueCount) || definition.valueCount < 1 ||
-      values.length !== definition.valueCount ||
-      values.some((value) => !Number.isInteger(value) || value < -2147483648 || value > 2147483647)) {
+  if (values.length !== 1 ||
+      !Number.isSafeInteger(values[0]) ||
+      values[0] < -2147483648 ||
+      values[0] > 2147483647) {
     throw new Error("Invalid stat values");
   }
 }

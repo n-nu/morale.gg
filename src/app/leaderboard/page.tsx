@@ -9,7 +9,12 @@ import {
 } from "@/modules/statistics/leaderboard-model";
 import { LeaderboardView } from "@/modules/statistics/leaderboard-presentation";
 import { StatisticsErrorState, resolveStatisticsWindow } from "@/modules/statistics/presentation";
-import { GameVersionSelector, StatisticsWindowSelector } from "@/modules/statistics/window-selector";
+import {
+  GameVersionSelector,
+  LowSampleToggle,
+  StandardizedDurationSlider,
+  StatisticsWindowSelector,
+} from "@/modules/statistics/window-selector";
 import { listPublicGameVersions, resolvePublicGameVersion } from "@/modules/game-versions/server";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +65,8 @@ export default async function LeaderboardPage({
           <div className="flex flex-wrap items-end gap-3">
             <GameVersionSelector versions={versions} value={selectedVersion?.id ?? null} />
             <StatisticsWindowSelector value={window} />
+            <StandardizedDurationSlider value={query.standardizedMinutes ?? 1} />
+            <LowSampleToggle hideLowSamples={query.hideLowSamples !== false} />
           </div>
         }
       />
