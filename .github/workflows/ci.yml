@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - staging
+  push:
+    branches:
+      - main
+      - staging
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: CI / Quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://morale_gg:ci-only-password@127.0.0.1:5432/morale_gg_ci?schema=public
+      AUTH_SECRET: ci-only-local-verification-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run db:validate
+      - run: npm run db:generate
+      - run: npx next typegen
+      - run: npm run lint
+      - run: npm run type-check
+
+  test:
+    name: CI / Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql://morale_gg:ci-only-password@127.0.0.1:5432/morale_gg_ci?schema=public
+      POSTGRES_DB: morale_gg_ci
+      POSTGRES_USER: morale_gg
+      POSTGRES_PASSWORD: ci-only-password
+      POSTGRES_PORT: "5432"
+      AUTH_SECRET: ci-only-local-verification-secret
+      DEV_SIGN_IN_ENABLED: "true"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: morale_gg_ci
+          POSTGRES_USER: morale_gg
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U morale_gg -d morale_gg_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run db:validate
+      - run: npm run db:generate
+      - run: npm run db:migrate:deploy
+      - run: npx prisma migrate status
+      - run: npm run demo:reset -- --confirm-demo-reset
+      - run: npm test
+
+  build:
+    name: CI / Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://morale_gg:ci-only-password@127.0.0.1:5432/morale_gg_ci?schema=public
+      AUTH_SECRET: ci-only-local-verification-secret
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npx next typegen
+      - run: npm run build

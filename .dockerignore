@@ -1,0 +1,16 @@
+.git
+.github
+.next
+coverage
+node_modules
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+Dockerfile
+docker-compose*
+compose.override.yaml
+README.md
+docs
+tickets
