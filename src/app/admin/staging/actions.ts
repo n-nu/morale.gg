@@ -59,7 +59,7 @@ export async function createStagingGrantAction(
     expirationDays,
     maxRedemptions: maximumRedemptions ?? -1,
   });
-  revalidatePath("/staging-admin");
+  revalidatePath("/admin/staging");
   return { error: null, plaintextCode };
 }
 
@@ -75,5 +75,21 @@ export async function revokeStagingGrantAction(formData: FormData): Promise<void
     await tx.stagingAccessSession.deleteMany({ where: { grantId } });
   });
   logStagingSecurityEvent("grant.revoked", { grantId: grantId.slice(0, 8) });
-  revalidatePath("/staging-admin");
+  revalidatePath("/admin/staging");
+}
+
+export async function deleteStagingGrantAction(formData: FormData): Promise<void> {
+  const userId = await requireStagingAdmin();
+  const grantId = formData.get("grantId");
+  if (typeof grantId !== "string" || grantId.trim() === "") {
+    throw new Error("A grant ID is required.");
+  }
+  const result = await prisma.stagingAccessGrant.deleteMany({
+    where: { id: grantId, revokedAt: { not: null } },
+  });
+  if (result.count !== 1) {
+    throw new Error("Only an existing revoked grant can be deleted.");
+  }
+  logStagingSecurityEvent("grant.deleted", { grantId: grantId.slice(0, 8), userId });
+  revalidatePath("/admin/staging");
 }

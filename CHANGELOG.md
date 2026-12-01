@@ -1,5 +1,11 @@
 # Changelog: morale.gg
 
+## 2026-12-01 (admin improvements)
+
+- Change: Moved Staging access management to `/admin/staging` with a legacy redirect, added confirmed deletion of revoked grants, and added recent authenticated-session presence to `/admin`.
+- Reason: Organize website administration while preserving the Staging gateway and administrator authorization.
+- Affected contracts/modules: Repository gateway and Auth.js database sessions; additive nullable session-activity migration. See BCR-20261201-014 and ADR-20261201-011.
+
 ## 2026-11-30 (website administration)
 
 - Date: 2026-11-30

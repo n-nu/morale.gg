@@ -307,9 +307,12 @@ existing Auth.js User, and one transaction creates the top-level Unit, its
 RootUnit designation, that User's Commander (level-0) membership, and the
 canonical full-root permission grants (the same set the demo root Commander
 holds). The assigned User can then manage the Nation through normal Unit
-management; they do not become a website administrator. `/admin` is separate from
-`/staging-admin`, which only manages temporary Staging access codes; `/admin`
-shows a navigation link to it when the Staging gateway is enabled.
+management; they do not become a website administrator. The dashboard also
+lists authenticated users with an unexpired session observed in the last five
+minutes, deduplicated by user. Authenticated browsers send a lightweight
+one-minute heartbeat; signing out removes that session from the list. The
+additive session-presence migration must be deployed before this version.
+In Staging, `/admin` links to `/admin/staging` for access-code management.
 
 ### Staging Access Gateway
 
@@ -329,15 +332,20 @@ value field, without literal quotes or JSON brackets. Surrounding whitespace on
 each entry is trimmed; empty entries (including trailing commas) deny access.
 No additional Owner or application role is required.
 
-Sign in with Google at `/api/auth/signin`, then open `/staging-admin`.
+Sign in with Google at `/api/auth/signin`, then open `/admin/staging`.
 This exact route does not require a tester code, so administrators can create
 the first grant; its page and server actions still require Staging, an
 authenticated database User ID, and an exact allowlist match. Other application
-pages remain behind the gateway. Enter a purpose, expiration
+pages remain behind the gateway. The old `/staging-admin` URL redirects to the
+new route and does not provide a separate implementation. Enter a purpose, expiration
 (1–30 days), and optional redemption limit, then copy the code shown once.
 Send the code to the tester. `/staging-access` accepts readable codes, creates
 an HttpOnly staging cookie, and then continues to normal application auth.
-Revoking or expiring a grant invalidates all sessions derived from it.
+Revoking or expiring a grant invalidates all sessions derived from it. A
+revoked grant may be permanently deleted after confirmation; any remaining
+associated Staging sessions are removed by the database's cascading foreign
+key, while independent security logs are retained. Active grants cannot be
+deleted.
 
 The allowlist is read server-side at request time, but Vercel environment
 changes apply only to new deployments. After updating the Preview variable
