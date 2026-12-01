@@ -53,6 +53,9 @@ Useful commands:
 | Tests | `npm test` |
 | Production build | `npm run build` |
 
+The production build generates Prisma Client automatically. Prisma requires
+`DATABASE_URL` to be set for generation, but does not connect to the database.
+
 Open [http://localhost:3000/dev/sign-in](http://localhost:3000/dev/sign-in) (or click **Demo sign-in** in the header) and choose an identity:
 
 | Identity | Seeded authority |

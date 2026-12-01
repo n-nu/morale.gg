@@ -19,7 +19,7 @@ COPY . .
 ENV NODE_ENV=production
 ARG DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build?schema=public
 ENV DATABASE_URL=$DATABASE_URL
-RUN npx prisma generate && npm run build
+RUN npm run build
 
 FROM node:24-alpine AS production
 WORKDIR /app
