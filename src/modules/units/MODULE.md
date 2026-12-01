@@ -124,6 +124,10 @@ placeholder.
 Medal slots keep a fixed size; enlargement and details overlay the page while
 neighbors move horizontally, avoiding vertical layout shifts. Player Awards
 have no divider above the gallery.
+When the viewer has available or removable scoped Player Awards, a Manage Awards
+button opens a separate grant/removal panel. Only authorized Awards appear in
+its controls; public medals remain read-only. Every submission still revalidates
+the current session and Award scope on the server.
 Roster Player rows present the stable Roblox ID with cached Roblox username
 and validated headshot metadata from Players; Units does not query Roblox.
 Demo fixtures remain read-only and have no management workflows.

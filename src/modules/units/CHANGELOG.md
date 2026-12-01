@@ -1,5 +1,12 @@
 # Changelog: Units
 
+## 2026-11-04 - Player profile Award management
+
+- Added a Manage Awards button with an accessible collapsible panel for scoped
+  Player Award grants and removals, separate from the public medal gallery.
+- Reused existing server-side authorization, grant/removal actions, and feedback;
+  viewers without an available or removable authorized Award see no controls.
+
 ## 2026-11-03 - Hover-only medal emphasis
 
 - Mouse clicks no longer pin medals open through disclosure or pointer focus.

@@ -7,6 +7,7 @@ import {
   removeUnitAwardAction,
 } from "../server/actions";
 import { PlayerAwardMedal } from "./player-award-medal";
+import { PlayerAwardManagement } from "./player-award-management";
 
 export type AwardView = {
   id: string;
@@ -91,6 +92,7 @@ export function PlayerAwardsSection({
   error?: string;
 }) {
   const manageableIds = new Set(manageableAwardIds);
+  const manageableAwards = awards.filter(({ id }) => manageableIds.has(id));
   return (
     <section className="mt-4" aria-labelledby="player-awards-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -104,22 +106,33 @@ export function PlayerAwardsSection({
       ) : (
         <ul aria-label="Player medals" className="relative z-10 mt-3 flex flex-wrap items-start justify-center gap-y-2 px-12 py-2">
           {awards.map((award) => (
-            <PlayerAwardMedal key={award.id} award={award}>
-              {manageableIds.has(award.id) ? (
-                <form action={removePlayerAwardAction} className="mt-2">
-                  <input type="hidden" name="playerId" value={playerId} />
-                  <input type="hidden" name="awardId" value={award.id} />
-                  <button className="units-management-text-button" type="submit">Remove Award</button>
-                </form>
-              ) : null}
-            </PlayerAwardMedal>
+            <PlayerAwardMedal key={award.id} award={award} />
           ))}
         </ul>
       )}
-      {available.length > 0 ? (
-        <details className="units-disclosure mt-4">
-          <summary>Grant a Player Award</summary>
-          <div className="units-disclosure-panel">
+      {available.length > 0 || manageableAwards.length > 0 ? (
+        <PlayerAwardManagement>
+          {manageableAwards.length > 0 ? (
+            <ul className="units-catalog-list" aria-label="Manage current Player Awards">
+              {manageableAwards.map((award) => (
+                <li key={award.id} className="flex min-w-0 flex-wrap items-start gap-3 py-3">
+                  <AwardImage award={award} />
+                  <div className="min-w-0 flex-1">
+                    <strong className="break-words text-sm text-foreground">{award.name}</strong>
+                    <AwardDescription award={award} label={`About ${award.name}`} />
+                  </div>
+                  <form action={removePlayerAwardAction}>
+                    <input type="hidden" name="playerId" value={playerId} />
+                    <input type="hidden" name="awardId" value={award.id} />
+                    <button className="units-management-text-button" type="submit" aria-label={`Remove ${award.name}`}>
+                      Remove Award
+                    </button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {available.length > 0 ? (
             <form action={grantPlayerAwardAction} className="units-management-inline-form">
               <input type="hidden" name="playerId" value={playerId} />
               <label className="units-management-label">
@@ -133,10 +146,10 @@ export function PlayerAwardsSection({
               </label>
               <button className="units-management-button" type="submit">Grant Award</button>
             </form>
-          </div>
-        </details>
-      ) : manageableAwardIds.length > 0 ? (
-        <p className="mt-3 text-sm text-muted">No additional Player Awards are available to grant.</p>
+          ) : (
+            <p className="mt-3 text-sm text-muted">No additional Player Awards are available to grant.</p>
+          )}
+        </PlayerAwardManagement>
       ) : null}
     </section>
   );
