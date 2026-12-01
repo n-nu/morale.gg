@@ -11,6 +11,14 @@
 
 ## 2026-11-30
 
+- Ticket ID: TKT-20261130-231500-001
+- Change: Added `npm run demo:seed:minimal`, an additive, idempotent synthetic demo seed (Demo Kingdom Nation, three Units, ten Players, memberships, one finalized Event battle with Audits and an effective result) for local and opt-in Staging demonstrations, with focused tests and documentation.
+- Reason: Let the deployed Staging site support a short video/live demonstration without destructive resets or manual data entry.
+- Affected contracts/modules: Repository seed tooling only; no module, contract, or schema change. Existing `demo:reset` behavior is unchanged.
+- Verification: Focused seed tests (guards, idempotency, invariants, manager assignment), full suite, lint, type-check, build, Docker build, and a twice-run disposable PostgreSQL seed with browser page checks; see the ticket.
+
+## 2026-11-30
+
 - Ticket ID: TKT-20261130-214500-001
 - Change: Let the exact Staging administration route reach its existing Google-session and website-admin allowlist checks without a tester code.
 - Reason: Resolve the first-code bootstrap deadlock without opening application content, changing roles, or enabling Staging routes in Production.

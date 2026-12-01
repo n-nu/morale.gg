@@ -82,3 +82,18 @@ The fixture retains stable internal Unit route IDs for compatibility. Those
 IDs are implementation identifiers, not claims about the Roblox organization.
 The preserved RootUnit is application infrastructure and is not one of the
 source-based Roblox groups.
+
+## Minimal additive demo seed
+
+`npm run demo:seed:minimal` creates an entirely fictional dataset with no
+source-based facts at all: the `Demo Kingdom` Nation, `1st Demo Regiment`,
+`Alpha Company`, and `Bravo Company` Units, ten synthetic Players
+(`DemoFalcon`, `DemoWolf`, `DemoAtlas`, `DemoOrion`, `DemoRaven`, `DemoNova`,
+`DemoViper`, `DemoEcho`, `DemoComet`, `DemoEmber`), their memberships, the
+`Demo Grand Battle` Event, its battle structure, finalized Audits, and an
+effective Event result. No Roblox users, groups, or API responses are
+involved; every record uses a deterministic `demo-seed-*` identifier or an
+obviously fictional `Demo*` name, and Unit/Event descriptions carry a
+`SYNTHETIC DEMO DATA` label. Unlike `demo:reset`, this seed is additive and
+idempotent and may, with explicit opt-in, run against hosted Staging; see the
+README for the safety rules.
