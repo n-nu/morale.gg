@@ -10,6 +10,7 @@ import {
 import { getCanonicalEventTimes } from "@/modules/events/server/statistics-source";
 
 import { deriveRatio, type RatioMetric } from "./ratios";
+import { resolvePublicGameVersion } from "@/modules/game-versions/server";
 import {
   DEFAULT_STATISTICS_WINDOW,
   getStatisticsWindowRange,
@@ -131,11 +132,17 @@ export function buildGeneralPlayerStatistics(
 export async function getGeneralStatistics(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
+  gameVersionId?: string,
 ): Promise<GeneralStatistics> {
-  const range = getStatisticsWindowRange(window, now);
-  const eventTimes = await getCanonicalEventTimes();
+  const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
+  if (gameVersionId && !version) return { window, players: [] };
+  const range = getStatisticsWindowRange(window, now, version ? {
+    start: version.effectiveAt,
+    end: version.endAt,
+  } : undefined);
+  const eventTimes = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEvents = new Set(eventTimes.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId));
-  const source = await getEffectiveFinalizedAuditObservations([...selectedEvents]);
+  const source = await getEffectiveFinalizedAuditObservations([...selectedEvents], version?.id);
   return {
     window,
     players: buildGeneralPlayerStatistics(source, selectedEvents),

@@ -1,5 +1,19 @@
 # Changelog: morale.gg
 
+## 2026-12-01 (game update versioning)
+
+- Change: Added the Game Update version foundation, normalized version-specific
+  scoreboard definitions and Audit values, Legacy/current bootstrap, admin
+  `/admin/game` configuration, update-aware Audit entry, and centralized
+  historical timeframe semantics.
+- Reason: Separate incompatible game-update statistics, preserve historical
+  Audit interpretation, and let future scoreboard additions avoid schema
+  migration for every stat column.
+- Invariants: Tickets remain manually entered and independent; dynamic values
+  are primitive numeric observations; slash separators are presentation-only;
+  Routs, Overrun, and formation meanings remain unconfirmed.
+- Records: BCR-20261201-015 and ADR-20261201-012.
+
 ## 2026-12-01 (admin improvements)
 
 - Change: Moved Staging access management to `/admin/staging` with a legacy redirect, added confirmed deletion of revoked grants, and added recent authenticated-session presence to `/admin`.

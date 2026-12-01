@@ -6,6 +6,7 @@ import { getEffectiveFinalizedAuditObservations } from "@/modules/audits/server/
 import { getCanonicalEventTimes } from "@/modules/events/server/statistics-source";
 import { prisma } from "@/lib/prisma";
 import { getSubtreeUnitIds } from "@/modules/units/server/statistics-source";
+import { resolvePublicGameVersion } from "@/modules/game-versions/server";
 
 import { deriveRatio, type RatioMetric } from "./ratios";
 import {
@@ -138,9 +139,12 @@ export async function getDirectUnitPerformance(
   unitId: string,
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
+  gameVersionId?: string,
 ): Promise<DirectUnitPerformance> {
-  const range = getStatisticsWindowRange(window, now);
-  const eventTimeRows = await getCanonicalEventTimes();
+  const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
+  if (gameVersionId && !version) return { window, unitId, unitTypes: [] };
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
   );
@@ -148,7 +152,7 @@ export async function getDirectUnitPerformance(
     return { window, unitId, unitTypes: [] };
   }
 
-  const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds]);
+  const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
   const directObservations = source.observations.filter((observation) => observation.representedUnitId === unitId);
   return {
     window,
@@ -164,9 +168,12 @@ export async function getDirectUnitPerformance(
 export async function getDirectUnitPerformanceForAllUnits(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
+  gameVersionId?: string,
 ): Promise<DirectUnitPerformanceByUnit> {
-  const range = getStatisticsWindowRange(window, now);
-  const eventTimeRows = await getCanonicalEventTimes();
+  const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
+  if (gameVersionId && !version) return { window, units: [] };
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
   );
@@ -174,7 +181,7 @@ export async function getDirectUnitPerformanceForAllUnits(
     return { window, units: [] };
   }
 
-  const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds]);
+  const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
   const byUnit = new Map<string, { unitName: string; observations: RawObservation[] }>();
   for (const observation of source.observations) {
     const entry = byUnit.get(observation.representedUnitId) ?? { unitName: "", observations: [] };
@@ -202,9 +209,12 @@ export async function getOrganizationalUnitPerformance(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   db = prisma,
+  gameVersionId?: string,
 ): Promise<OrganizationalUnitPerformance> {
-  const range = getStatisticsWindowRange(window, now);
-  const eventTimeRows = await getCanonicalEventTimes();
+  const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
+  if (gameVersionId && !version) return { window, unitId, unitTypes: [] };
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
   );
@@ -213,7 +223,7 @@ export async function getOrganizationalUnitPerformance(
   }
 
   const subtree = new Set(await getSubtreeUnitIds(unitId, db));
-  const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds]);
+  const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
   const organizationalObservations = source.observations.filter((observation) => subtree.has(observation.representedUnitId));
   return {
     window,
@@ -227,9 +237,12 @@ export async function getAverageUnitPerformance(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   db = prisma,
+  gameVersionId?: string,
 ): Promise<AverageUnitPerformance> {
-  const range = getStatisticsWindowRange(window, now);
-  const eventTimeRows = await getCanonicalEventTimes();
+  const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
+  if (gameVersionId && !version) return { window, unitId, qualifyingUnitCount: 0, unitTypes: [] };
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
   );
@@ -238,7 +251,7 @@ export async function getAverageUnitPerformance(
   }
 
   const subtree = new Set(await getSubtreeUnitIds(unitId, db));
-  const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds]);
+  const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
   const qualifyingByType = new Map<AuditUnitType, Map<string, UnitPerformanceTotals>>();
 
   for (const observation of source.observations) {

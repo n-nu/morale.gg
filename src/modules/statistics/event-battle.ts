@@ -15,6 +15,18 @@ import {
 import { playerIdentityLabel, type PlayerIdentityPresentation } from "@/modules/players/identity";
 
 import { deriveRatio, type RatioMetric } from "./ratios";
+import { listPublicGameStatDefinitions } from "@/modules/game-versions/server";
+import { getEventById } from "@/modules/events/server/queries";
+
+export type EventBattleDynamicStat = {
+  definitionId: string;
+  key: string;
+  label: string;
+  sortOrder: number;
+  valueCount: number;
+  separator: string | null;
+  positions: Array<{ position: number; value: number }>;
+};
 
 export type EventBattlePlayerResult = {
   position: number;
@@ -43,6 +55,7 @@ export type EventBattleUnitStatistics = {
   flagCaptures: number | null;
   flagLosses: number | null;
   stars: number | null;
+  dynamicStats?: EventBattleDynamicStat[];
 };
 
 export type EventBattleSideSummary = {
@@ -73,6 +86,9 @@ export type EventBattleGroup = Omit<PublicEventCommandGroup, "atomicUnits" | "ch
 
 export type EventBattleStatistics = {
   eventId: string;
+  gameVersionId: string;
+  gameVersionName: string;
+  dynamicDefinitions: EventBattleDynamicStat[];
   sideSummaries: Record<EventBattleSide, EventBattleSideSummary | null>;
   groups: EventBattleGroup[];
   ungroupedAtomicUnits: EventBattleAtomicUnit[];
@@ -108,6 +124,22 @@ function buildAtomicUnit(
     { kills: 0, deaths: 0, assists: 0 },
   );
   const playerCount = observation.playerResults.length;
+  const dynamicStatsById = new Map<string, EventBattleDynamicStat>();
+  for (const stat of observation.statValues) {
+    const aggregate = dynamicStatsById.get(stat.statDefinitionId) ?? {
+      definitionId: stat.statDefinitionId,
+      key: stat.key,
+      label: stat.label,
+      sortOrder: stat.sortOrder,
+      valueCount: stat.valueCount,
+      separator: stat.separator,
+      positions: [],
+    };
+    aggregate.positions.push({ position: stat.position, value: stat.value });
+    dynamicStatsById.set(stat.statDefinitionId, aggregate);
+  }
+  const dynamicStats = [...dynamicStatsById.values()]
+    .sort((left, right) => left.sortOrder - right.sortOrder);
 
   return {
     ...unit,
@@ -137,6 +169,7 @@ function buildAtomicUnit(
       flagCaptures: observation.unitResults.flagCaptures,
       flagLosses: observation.unitResults.flagLosses,
       stars: observation.unitResults.stars,
+      dynamicStats,
     },
     players: observation.playerResults.map((player, index) => {
       const identity = identityFor(player.gamePlayerId);
@@ -196,9 +229,12 @@ export async function getEventBattleStatistics(eventId: string): Promise<EventBa
   const normalizedEventId = eventId.trim();
   if (normalizedEventId === "") return null;
 
-  const [structure, source] = await Promise.all([
+  const event = await getEventById(normalizedEventId);
+  if (!event) return null;
+  const [structure, source, dynamicDefinitions] = await Promise.all([
     getPublicEventCommandStructure(normalizedEventId),
-    getEffectiveFinalizedAuditObservations([normalizedEventId]),
+    getEffectiveFinalizedAuditObservations([normalizedEventId], event.gameVersionId),
+    listPublicGameStatDefinitions(event.gameVersionId),
   ]);
   if (structure === null) return null;
 
@@ -239,6 +275,17 @@ export async function getEventBattleStatistics(eventId: string): Promise<EventBa
 
   return {
     eventId: normalizedEventId,
+    gameVersionId: event.gameVersionId,
+    gameVersionName: event.gameVersion.name,
+    dynamicDefinitions: dynamicDefinitions.map((definition) => ({
+      definitionId: definition.id,
+      key: definition.key,
+      label: definition.label,
+      sortOrder: definition.sortOrder,
+      valueCount: definition.valueCount,
+      separator: definition.separator,
+      positions: [],
+    })),
     sideSummaries: {
       ATTACKER: sideSummary(allUnits, "ATTACKER"),
       DEFENDER: sideSummary(allUnits, "DEFENDER"),

@@ -97,6 +97,8 @@ model Event {
   id          String                @id @default(cuid())
   name        String
   scheduledAt DateTime
+  gameVersionId String @default(dbgenerated())
+  gameVersion GameVersion @relation(fields: [gameVersionId], references: [id], onDelete: Restrict)
   rallyMinutesBeforeStart Int       @default(0)
   durationMinutes Int?
   eventType   String
@@ -118,6 +120,38 @@ model Event {
   resultRecords EventResult[]
 
   @@index([ownerUserId])
+  @@index([gameVersionId, scheduledAt])
+}
+
+model GameVersion {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  shortLabel    String?
+  effectiveAt   DateTime @unique
+  description   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  events        Event[]
+  audits        Audit[]
+  statDefinitions GameStatDefinition[]
+}
+
+model GameStatDefinition {
+  id            String @id @default(cuid())
+  gameVersionId String
+  key           String
+  label         String
+  sortOrder     Int @default(0)
+  valueCount    Int @default(1)
+  separator     String?
+  active        Boolean @default(true)
+  notes         String?
+  gameVersion   GameVersion @relation(fields: [gameVersionId], references: [id], onDelete: Restrict)
+  values        AuditStatValue[]
+
+  @@unique([gameVersionId, key])
+  @@unique([id, gameVersionId])
+  @@index([gameVersionId, sortOrder])
 }
 
 enum EventInvitePolicy {
@@ -263,6 +297,7 @@ enum AuditRoleAssignmentRole {
 model Audit {
   id                  String             @id @default(cuid())
   atomicEventUnitId   String             @unique
+  gameVersionId       String             @default(dbgenerated())
   createdByUserId     String
   lifecycle           AuditLifecycle     @default(DRAFT)
   rawData             String?
@@ -275,12 +310,29 @@ model Audit {
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   atomicEventUnit     AtomicEventUnit    @relation(fields: [atomicEventUnitId], references: [id], onDelete: Restrict)
+  gameVersion         GameVersion        @relation(fields: [gameVersionId], references: [id], onDelete: Restrict)
   creator             User               @relation("AuditCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
   playerResults       AuditPlayerResult[]
   roles               AuditRoleAssignment[]
+  statValues          AuditStatValue[]
 
+  @@unique([id, gameVersionId])
+  @@index([gameVersionId])
   @@index([createdByUserId])
   @@index([lifecycle])
+}
+
+model AuditStatValue {
+  auditId          String
+  gameVersionId    String
+  statDefinitionId String
+  position         Int
+  value            Int
+  audit            Audit @relation(fields: [auditId, gameVersionId], references: [id, gameVersionId], onDelete: Restrict)
+  statDefinition   GameStatDefinition @relation(fields: [statDefinitionId, gameVersionId], references: [id, gameVersionId], onDelete: Restrict)
+
+  @@id([auditId, statDefinitionId, position])
+  @@index([statDefinitionId, position])
 }
 
 model AuditPlayerResult {

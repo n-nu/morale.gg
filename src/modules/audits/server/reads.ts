@@ -11,6 +11,7 @@ export type AuditRead = {
   flagCaptures: number | null;
   flagLosses: number | null;
   stars: number | null;
+  statValues: Array<{ statDefinitionId: string; key: string; label: string; separator: string | null; position: number; value: number }>;
   results: Array<{
     playerId: string;
     gamePlayerId: string;
@@ -32,6 +33,7 @@ export async function getAuditForAtomicUnit(
     include: {
       playerResults: { include: { player: { select: { playerId: true } } }, orderBy: { kills: "desc" } },
       roles: { include: { player: { select: { playerId: true } } }, orderBy: { role: "asc" } },
+      statValues: { include: { statDefinition: true }, orderBy: [{ statDefinitionId: "asc" }, { position: "asc" }] },
     },
   });
 
@@ -47,6 +49,14 @@ export async function getAuditForAtomicUnit(
     flagCaptures: audit.flagCaptures,
     flagLosses: audit.flagLosses,
     stars: audit.stars,
+    statValues: audit.statValues.map((entry) => ({
+      statDefinitionId: entry.statDefinitionId,
+      key: entry.statDefinition.key,
+      label: entry.statDefinition.label,
+      separator: entry.statDefinition.separator,
+      position: entry.position,
+      value: entry.value,
+    })),
     results: audit.lifecycle === "FINAL"
       ? audit.playerResults.map((result) => ({
           playerId: result.playerId,
@@ -60,4 +70,35 @@ export async function getAuditForAtomicUnit(
       ? audit.roles.map((role) => ({ gamePlayerId: role.player.playerId, role: role.role }))
       : [],
   };
+}
+
+export type AuditStatDefinitionRead = {
+  id: string;
+  key: string;
+  label: string;
+  sortOrder: number;
+  valueCount: number;
+  separator: string | null;
+  notes: string | null;
+};
+
+export async function getAuditStatDefinitionsForAtomicUnit(
+  atomicEventUnitId: string,
+): Promise<AuditStatDefinitionRead[]> {
+  if (atomicEventUnitId.trim() === "") return [];
+  const atomicUnit = await prisma.atomicEventUnit.findUnique({
+    where: { id: atomicEventUnitId },
+    select: {
+      eventParticipation: {
+        select: { event: { select: { gameVersionId: true } } },
+      },
+    },
+  });
+  if (!atomicUnit) return [];
+  const gameVersionId = atomicUnit.eventParticipation.event.gameVersionId;
+  return prisma.gameStatDefinition.findMany({
+    where: { gameVersionId, active: true },
+    select: { id: true, key: true, label: true, sortOrder: true, valueCount: true, separator: true, notes: true },
+    orderBy: { sortOrder: "asc" },
+  });
 }

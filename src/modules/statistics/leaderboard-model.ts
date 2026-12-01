@@ -28,6 +28,7 @@ export const STATISTICS_WINDOW_PHRASES: Record<StatisticsWindow, string> = {
   "14d": "last 14 days",
   "30d": "last 30 days",
   "all-time": "all time",
+  "entire-update": "entire update",
 };
 
 /** Completes "No results …": "in the last 14 days", "on record". */
@@ -35,6 +36,7 @@ export const STATISTICS_WINDOW_SCOPES: Record<StatisticsWindow, string> = {
   "14d": "in the last 14 days",
   "30d": "in the last 30 days",
   "all-time": "on record",
+  "entire-update": "for the entire update",
 };
 
 export type LeaderboardMetric =
@@ -164,6 +166,7 @@ export type SortDirection = "asc" | "desc";
 
 export type LeaderboardQuery = {
   window: StatisticsWindow;
+  gameVersionId?: string | null;
   board: LeaderboardBoard;
   /** Explicitly requested branch, or `null` to pick the first branch with results. */
   unitType: LeaderboardUnitType | null;
@@ -196,8 +199,11 @@ export function parseLeaderboardQuery(
     : definition.defaultSort;
 
   const dir: SortDirection = firstValue(params.dir)?.trim().toLowerCase() === "asc" ? "asc" : "desc";
+  const gameVersionId = firstValue(params.version)?.trim();
 
-  return { window, board, unitType, sort, dir };
+  return gameVersionId
+    ? { window, gameVersionId, board, unitType, sort, dir }
+    : { window, board, unitType, sort, dir };
 }
 
 /** The branch to show: the requested one, else the first branch with results. */
@@ -220,6 +226,7 @@ export function leaderboardHref(query: LeaderboardQuery, overrides: Partial<Lead
     next.dir = "desc";
   }
   const params = new URLSearchParams();
+  if (next.gameVersionId) params.set("version", next.gameVersionId);
   if (next.window !== DEFAULT_STATISTICS_WINDOW) params.set("window", next.window);
   if (next.board !== "players") params.set("board", next.board);
   if (next.unitType !== null && LEADERBOARD_BOARD_DEFINITIONS[next.board].partitioned) {

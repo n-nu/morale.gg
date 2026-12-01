@@ -9,7 +9,8 @@ import {
 } from "@/modules/statistics/leaderboard-model";
 import { LeaderboardView } from "@/modules/statistics/leaderboard-presentation";
 import { StatisticsErrorState, resolveStatisticsWindow } from "@/modules/statistics/presentation";
-import { StatisticsWindowSelector } from "@/modules/statistics/window-selector";
+import { GameVersionSelector, StatisticsWindowSelector } from "@/modules/statistics/window-selector";
+import { listPublicGameVersions, resolvePublicGameVersion } from "@/modules/game-versions/server";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -25,10 +26,21 @@ export default async function LeaderboardPage({
   const params = await searchParams;
   const window = resolveStatisticsWindow(params.window);
   const query = parseLeaderboardQuery(params, window);
+  const rawVersion = typeof params.version === "string" ? params.version : undefined;
+  const [versions, version] = await Promise.all([
+    listPublicGameVersions(),
+    resolvePublicGameVersion(rawVersion),
+  ]);
+  const now = new Date();
+  const selectedVersion = version ?? [...versions]
+    .reverse()
+    .find((candidate) => candidate.effectiveAt.getTime() <= now.getTime())
+    ?? versions[0]
+    ?? null;
 
   let data: LeaderboardData | null = null;
   try {
-    data = await getLeaderboard(query.board, window);
+    data = await getLeaderboard(query.board, window, now, selectedVersion?.id);
   } catch {
     data = null;
   }
@@ -44,7 +56,12 @@ export default async function LeaderboardPage({
         category="Records"
         title="Leaderboard"
         description="Who is leading the line — ranked from finalized battle Audits."
-        actions={<StatisticsWindowSelector value={window} />}
+        actions={
+          <div className="flex flex-wrap items-end gap-3">
+            <GameVersionSelector versions={versions} value={selectedVersion?.id ?? null} />
+            <StatisticsWindowSelector value={window} />
+          </div>
+        }
       />
       {data === null ? (
         <div className="mt-6">
