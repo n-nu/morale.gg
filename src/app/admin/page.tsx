@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { isStagingAccessEnabled } from "@/lib/staging-access";
 import { isStagingMaintenanceEnabled } from "@/lib/staging-maintenance";
 import { prisma } from "@/lib/prisma";
+import { formatLastActive, getOnlineUsers } from "@/lib/presence";
 import { getAuthenticatedUserId, isWebsiteAdmin } from "@/lib/website-admin";
 
 import { DatabaseMaintenance } from "./database-maintenance";
@@ -19,16 +20,17 @@ export default async function AdminOverviewPage() {
   const userId = await getAuthenticatedUserId();
   if (!userId || !isWebsiteAdmin({ id: userId })) notFound();
 
-  const [rootNationCount, userCount] = await Promise.all([
+  const [rootNationCount, userCount, onlineUsers] = await Promise.all([
     prisma.rootUnit.count(),
     prisma.user.count(),
+    getOnlineUsers(),
   ]);
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-10">
       <div>
         <p className="text-xs font-bold uppercase tracking-[0.12em] text-gold">Website administration</p>
-        <h1 className="mt-1 text-2xl font-extrabold text-white">Platform overview</h1>
+        <h1 className="mt-1 text-2xl font-extrabold text-white">Admin Dashboard</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted">
           Platform-level administration for morale.gg. Website-administrator status is granted by
           deployment configuration only; it is separate from Unit-scoped roles such as Commander or
@@ -45,8 +47,31 @@ export default async function AdminOverviewPage() {
           <dd className="mt-1 text-3xl font-extrabold text-white">{userCount}</dd>
         </div>
       </dl>
+      <section className="rounded-[10px] border border-edge bg-surface p-5">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-lg font-bold text-white">Online Users</h2>
+          <span className="text-sm text-muted">{onlineUsers.length} online</span>
+        </div>
+        {onlineUsers.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">No recently active authenticated users.</p>
+        ) : (
+          <table className="mt-3 w-full text-left text-sm">
+            <thead className="text-xs uppercase tracking-[0.08em] text-muted">
+              <tr><th className="py-2">Name</th><th className="py-2">Last Active</th></tr>
+            </thead>
+            <tbody>
+              {onlineUsers.map((user) => (
+                <tr key={user.id} className="border-t border-edge">
+                  <td className="py-2 text-white">{user.name || "Unnamed user"}</td>
+                  <td className="py-2 text-muted">{formatLastActive(user.lastSeenAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
       <div className="rounded-[10px] border border-edge bg-surface p-5">
-        <h2 className="text-lg font-bold text-white">Administration modules</h2>
+        <h2 className="text-lg font-bold text-white">Platform / Nation Administration</h2>
         <ul className="mt-3 flex flex-col gap-2 text-sm">
           <li>
             <Link href="/admin/root-nations" className="font-bold text-gold hover:underline">
@@ -54,18 +79,17 @@ export default async function AdminOverviewPage() {
             </Link>
             <span className="ml-2 text-muted">View existing Root Nations and bootstrap new ones.</span>
           </li>
-          {isStagingAccessEnabled() && (
-            <li>
-              <Link href="/staging-admin" className="font-bold text-gold hover:underline">
-                Staging Access Management
-              </Link>
-              <span className="ml-2 text-muted">
-                Staging-only: temporary access codes for the Staging gateway.
-              </span>
-            </li>
-          )}
         </ul>
       </div>
+      {isStagingAccessEnabled() && (
+        <section className="rounded-[10px] border border-edge bg-surface p-5">
+          <h2 className="text-lg font-bold text-white">Staging</h2>
+          <Link href="/admin/staging" className="mt-3 inline-block text-sm font-bold text-gold hover:underline">
+            Staging Access Management
+          </Link>
+          <p className="mt-1 text-sm text-muted">Temporary access codes for the Staging gateway.</p>
+        </section>
+      )}
       {isStagingMaintenanceEnabled() && (
         <section className="rounded-[10px] border border-edge bg-surface p-5">
           <p className="text-xs font-bold uppercase tracking-[0.12em] text-gold">Staging Environment Only</p>

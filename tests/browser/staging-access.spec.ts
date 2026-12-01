@@ -65,4 +65,81 @@ test.describe("Staging access gateway", () => {
       await database.end();
     }
   });
+
+  test("Staging admins can delete revoked grants and see authenticated presence", async ({ page, context }) => {
+    test.skip(process.env.QA_STAGING_ADMIN_USER_ID !== "qa-staging-admin", "Requires the isolated staging admin fixture");
+    const databaseUrl = process.env.DATABASE_URL;
+    expect(databaseUrl, "Use the isolated staging-mode database").toBeTruthy();
+    const database = new Client({ connectionString: databaseUrl });
+    await database.connect();
+    const suffix = randomBytes(8).toString("hex");
+    const normalId = `qa-normal-${suffix}`;
+    const adminToken = `admin-${suffix}`;
+    const normalToken = `normal-${suffix}`;
+    const gatewayToken = `gateway-${suffix}`;
+    const revokedId = `revoked-${suffix}`;
+    const activeId = `active-${suffix}`;
+    const sessionSecret = process.env.STAGING_ACCESS_SESSION_SECRET ?? process.env.AUTH_SECRET;
+    if (!sessionSecret) throw new Error("A Staging session secret is required for the browser test.");
+    const tokenHash = createHmac("sha256", sessionSecret).update(gatewayToken).digest("hex");
+    const baseURL = process.env.QA_BASE_URL ?? "http://127.0.0.1:3100";
+    try {
+      await database.query('INSERT INTO "User" ("id", "name") VALUES ($1, $2), ($3, $4)', [
+        "qa-staging-admin", "Browser Admin", normalId, "Normal User",
+      ]);
+      await database.query(
+        'INSERT INTO "Session" ("sessionToken", "userId", "expires") VALUES ($1, $2, NOW() + INTERVAL \'1 hour\'), ($3, $4, NOW() + INTERVAL \'1 hour\')',
+        [adminToken, "qa-staging-admin", normalToken, normalId],
+      );
+      await database.query(
+        `INSERT INTO "StagingAccessGrant" ("id", "codeHash", "label", "expiresAt", "revokedAt", "createdByUserId")
+         VALUES ($1, $2, $3, NOW() + INTERVAL '1 hour', NOW(), $5),
+                ($4, $6, $7, NOW() + INTERVAL '1 hour', NULL, $5)`,
+        [revokedId, `revoked-hash-${suffix}`, `Revoked ${suffix}`, activeId, "qa-staging-admin", `active-hash-${suffix}`, `Active ${suffix}`],
+      );
+      await database.query(
+        `INSERT INTO "StagingAccessSession" ("id", "sessionTokenHash", "grantId", "expiresAt")
+         VALUES ($1, $2, $3, NOW() + INTERVAL '1 hour'), ($4, $5, $6, NOW() + INTERVAL '1 hour')`,
+        [`revoked-session-${suffix}`, `revoked-session-hash-${suffix}`, revokedId, `gateway-session-${suffix}`, tokenHash, activeId],
+      );
+
+      await context.addCookies([{ name: "authjs.session-token", value: normalToken, url: baseURL }]);
+      expect((await page.goto("/admin/staging"))?.status()).toBe(404);
+      await context.addCookies([{ name: "authjs.session-token", value: adminToken, url: baseURL }]);
+      await page.goto("/staging-admin");
+      await expect(page).toHaveURL(/\/admin\/staging$/);
+      const revokedRow = page.getByRole("row").filter({ hasText: `Revoked ${suffix}` });
+      const activeRow = page.getByRole("row").filter({ hasText: `Active ${suffix}` });
+      await expect(activeRow.getByRole("button", { name: "Delete" })).toHaveCount(0);
+      await revokedRow.getByRole("button", { name: "Delete" }).click();
+      const dialog = page.getByRole("dialog", { name: "Delete revoked access code?" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(revokedRow).toBeVisible();
+      await revokedRow.getByRole("button", { name: "Delete" }).click();
+      await dialog.getByRole("button", { name: "Delete" }).click();
+      await expect(revokedRow).toHaveCount(0);
+      expect((await database.query('SELECT 1 FROM "StagingAccessSession" WHERE "grantId" = $1', [revokedId])).rowCount).toBe(0);
+
+      await context.addCookies([{ name: "morale_staging_access", value: gatewayToken, url: baseURL }]);
+      await page.clock.install();
+      await page.goto("/admin");
+      await expect(page.getByRole("heading", { name: "Online Users" })).toBeVisible();
+      await expect(page.getByRole("row").filter({ hasText: "Browser Admin" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Staging Access Management" })).toHaveAttribute("href", "/admin/staging");
+      await database.query('UPDATE "Session" SET "lastSeenAt" = NOW() - INTERVAL \'2 minutes\' WHERE "sessionToken" = $1', [adminToken]);
+      await page.clock.fastForward("01:00");
+      await expect.poll(async () => {
+        const result = await database.query('SELECT "lastSeenAt" > NOW() - INTERVAL \'30 seconds\' AS recent FROM "Session" WHERE "sessionToken" = $1', [adminToken]);
+        return result.rows[0]?.recent;
+      }).toBe(true);
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+      expect((await database.query('SELECT 1 FROM "Session" WHERE "sessionToken" = $1', [adminToken])).rowCount).toBe(0);
+    } finally {
+      await database.query('DELETE FROM "StagingAccessGrant" WHERE "id" IN ($1, $2)', [revokedId, activeId]);
+      await database.query('DELETE FROM "User" WHERE "id" IN ($1, $2)', ["qa-staging-admin", normalId]);
+      await database.end();
+    }
+  });
 });

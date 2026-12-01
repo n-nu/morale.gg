@@ -83,6 +83,7 @@ export function logStagingSecurityEvent(
   event:
     | "grant.created"
     | "grant.revoked"
+    | "grant.deleted"
     | "redemption.succeeded"
     | "redemption.failed"
     | "redemption.expired"

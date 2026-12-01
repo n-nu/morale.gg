@@ -43,7 +43,12 @@ test("the /admin overview enforces authentication and the website-admin allowlis
       value: async () => { reads += 1; return 0; },
     });
   }
+  const originalFindMany = prisma.session.findMany;
+  Object.defineProperty(prisma.session, "findMany", {
+    configurable: true, value: async () => { reads += 1; return []; },
+  });
   t.after(() => {
+    Object.defineProperty(prisma.session, "findMany", { configurable: true, value: originalFindMany });
     for (const [model, original] of counters) {
       Object.defineProperty(model, "count", { configurable: true, value: original });
     }
@@ -72,13 +77,13 @@ test("the /admin overview enforces authentication and the website-admin allowlis
 
   process.env.WEBSITE_ADMIN_USER_IDS = " admin-1, admin-2 ";
   assert.ok(await AdminOverviewPage());
-  assert.equal(reads, 2);
+  assert.equal(reads, 3);
 
-  // Unlike /staging-admin, /admin is ordinary application functionality:
+  // Unlike /admin/staging, /admin is ordinary application functionality:
   // website-admin authorization is required, but no Staging flag gates it.
   process.env.VERCEL_ENV = "production";
   delete process.env.STAGING_ACCESS_ENABLED;
   process.env.APP_ENV = "production";
   assert.ok(await AdminOverviewPage());
-  assert.equal(reads, 4);
+  assert.equal(reads, 6);
 });

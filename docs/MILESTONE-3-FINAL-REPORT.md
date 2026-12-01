@@ -135,10 +135,10 @@ application-role separation still need an authorized human test.
 2. Prepare approved Staging Google identities and a small synthetic dataset
    using safe application workflows. Do not use hosted demo reset or enable
    `/dev/sign-in`.
-3. Use an authorized Staging Owner to create a short-lived, purpose-labeled
-   grant at `/staging-admin`; privately share the code with the tester and
+3. Use an authorized Staging website administrator to create a short-lived, purpose-labeled
+   grant at `/admin/staging`; privately share the code with the tester and
    revoke it after the demo.
-4. Verify the gateway, Google authentication, `/staging-admin` permissions,
+4. Verify the gateway, Google authentication, `/admin/staging` permissions,
    one limited application role, and denial of a protected operation outside
    that role. Treat Staging access and app authentication as separate steps.
 5. Complete teammate-confirmed contribution details in

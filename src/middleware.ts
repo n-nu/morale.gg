@@ -10,6 +10,7 @@ function isPublicStagingRoute(pathname: string): boolean {
   return (
     pathname === "/staging-access" ||
     pathname === "/staging-admin" ||
+    pathname === "/admin/staging" ||
     pathname.startsWith("/api/staging-access/") ||
     pathname.startsWith("/api/auth/") ||
     pathname === "/api/health" ||
@@ -29,6 +30,7 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     if (
       pathname === "/staging-access" ||
       pathname.startsWith("/staging-admin") ||
+      pathname === "/admin/staging" ||
       pathname.startsWith("/api/staging-access/")
     ) {
       return new NextResponse("Not Found", { status: 404 });
