@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { DEMO_SIGN_IN_IDENTITIES } from "@/lib/demo-identities";
 import { isDevSignInEnabled } from "@/lib/dev-sign-in";
 import { prisma } from "@/lib/prisma";
+import { isStagingAccessEnabled } from "@/lib/staging-access";
 import { getAuthenticatedUserId } from "@/lib/website-admin";
 
 import { devSignInAction } from "./actions";
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function DevSignInPage({ searchParams }: PageProps<"/dev/sign-in">) {
-  if (!isDevSignInEnabled()) {
+  if (!isDevSignInEnabled() || isStagingAccessEnabled()) {
     notFound();
   }
 

@@ -33,9 +33,23 @@ morale.gg is a structured information and statistics system for multiplayer gami
 
 Protected writes require the applicable server-side authorization. Public reads do not require authentication unless the route is explicitly a management surface. See [Design / Architecture](architecture.md) for ownership and data-flow details.
 
+## Milestone 3 Release Stage
+
+The application is deployed to `https://staging.morale.gg` behind a
+temporary, application-side Staging access gateway. Redeeming a Staging access
+code does not authenticate a user or grant application roles; Google
+authentication and server-side Unit/Event authorization remain separate.
+Ordinary Vercel PR Preview URLs retain Standard Protection.
+
+Production deployment and public launch remain deferred. The live Staging
+database is an evaluation environment, not the Production release. Current
+route, migration, test, and release evidence is recorded in the
+[Milestone 3 final report](MILESTONE-3-FINAL-REPORT.md).
+
 ## Deferred and Out of Scope
 
-- Hosted deployment; the supported submission environment is local.
+- Production deployment, public launch, and the final `v1.0`/`milestone-3`
+  tags; Staging is the current hosted evaluation environment.
 - Non-Google production authentication, password login, or production demo-user impersonation.
 - Audit correction/replacement after finalization, and Event-manager Audit submission authority.
 - Player account claiming/linking, arbitrary in-Unit positions, and historical Rank-at-Event.

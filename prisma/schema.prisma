@@ -14,6 +14,7 @@ model User {
   image         String?
   accounts      Account[]
   sessions      Session[]
+  stagingAccessGrants StagingAccessGrant[] @relation("StagingAccessGrantCreator")
   commandedUnits Unit[]   @relation("UnitCommander")
   memberships    AuthorizedUserMembership[] @relation("MembershipUser")
   createdMemberships AuthorizedUserMembership[] @relation("MembershipCreator")
@@ -57,6 +58,36 @@ model VerificationToken {
   expires    DateTime
 
   @@id([identifier, token])
+}
+
+model StagingAccessGrant {
+  id              String                 @id @default(cuid())
+  codeHash        String                 @unique
+  label           String
+  createdAt       DateTime               @default(now())
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  maxRedemptions  Int?
+  redemptionCount Int                    @default(0)
+  createdByUserId String
+  createdBy       User                   @relation("StagingAccessGrantCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  sessions        StagingAccessSession[]
+
+  @@index([expiresAt])
+  @@index([createdByUserId])
+  @@index([revokedAt])
+}
+
+model StagingAccessSession {
+  id             String             @id @default(cuid())
+  sessionTokenHash String           @unique
+  grantId        String
+  grant          StagingAccessGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  createdAt      DateTime           @default(now())
+  expiresAt      DateTime
+
+  @@index([grantId])
+  @@index([expiresAt])
 }
 
 model Event {

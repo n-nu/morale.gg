@@ -1,5 +1,30 @@
 # Changelog: morale.gg
 
+## 2026-11-30 (website administration)
+
+- Date: 2026-11-30
+- Ticket ID: TKT-20261130-221500-001
+- Change: Added the website-administration dashboard at `/admin` with a Root Nations module: website admins can view existing Root Nations and atomically bootstrap a new top-level Nation with an existing Auth.js User as its initial Commander holding the canonical full-root permission grants. Added structured security events for Root Nation creation, page/workflow/browser tests, and documentation.
+- Reason: Allow authorized website administrators to bootstrap Root Nations for communities, implementing the RootUnit operations accepted by ADR-20260915-002 using the ADR-20260915-003 website-admin capability.
+- Affected contracts/modules: Units module (new `server/root-nations.ts` workflows and `/admin` route adapters); shared website-admin lib gained structured event logging. No schema, migration, or cross-module contract change. `/staging-admin` and the Staging gateway are unchanged.
+- Commit reference: N/A
+
+## 2026-11-30
+
+- Ticket ID: TKT-20261130-214500-001
+- Change: Let the exact Staging administration route reach its existing Google-session and website-admin allowlist checks without a tester code.
+- Reason: Resolve the first-code bootstrap deadlock without opening application content, changing roles, or enabling Staging routes in Production.
+- Verification: Middleware admission/isolation and page authorization regressions; see the ticket.
+
+## 2026-11-30
+
+- Date: 2026-11-30
+- Ticket ID: TKT-20261130-200234-001
+- Change: Added a persistent, Staging-only temporary access gateway with keyed-hash code/grant storage, secure server sessions, Owner-admin grant creation/revocation, rate limiting, environment isolation, proxy protection, unit coverage, and browser verification.
+- Reason: Close the canonical Staging deployment to unauthorized visitors without changing application authentication or RBAC.
+- Affected contracts/modules: Repository cross-cutting deployment/authentication infrastructure and Prisma schema. No existing Player, Unit, Event, Audit, or Statistics contract changed.
+- Commit reference: N/A
+
 ## 2026-11-03
 
 - Date: 2026-11-03

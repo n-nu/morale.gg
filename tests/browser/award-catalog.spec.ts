@@ -128,6 +128,8 @@ test("Award catalogs and public Player/Unit Awards fit supported viewports", asy
     await page.goto(`/players/${encodeURIComponent(playerId)}`);
     await expect(page.getByRole("heading", { name: "Player Awards" })).toBeVisible();
     const playerMedal = page.getByRole("button", { name: `${playerAwardName} medal details` });
+    const medalDescription = page.getByRole("list", { name: "Player medals" })
+      .getByText("Accessible Player Award description.");
     await expect(playerMedal).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("heading", { name: playerAwardName })).toBeHidden();
     const performance = page.getByRole("region", { name: "Performance", exact: true });
@@ -135,17 +137,59 @@ test("Award catalogs and public Player/Unit Awards fit supported viewports", asy
     await playerMedal.hover();
     await expect(playerMedal).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("heading", { name: playerAwardName })).toBeVisible();
-    await expect(page.getByText("Accessible Player Award description.")).toBeVisible();
+    await expect(medalDescription).toBeVisible();
     await page.waitForTimeout(600);
     expect(await performance.evaluate((element) => element.getBoundingClientRect().top))
       .toBe(performanceTop);
-    await page.getByText("Accessible Player Award description.").hover();
+    await medalDescription.hover();
     await expect(playerMedal).toHaveAttribute("aria-expanded", "true");
     await page.mouse.move(0, 0);
     await expect(playerMedal).toHaveAttribute("aria-expanded", "false");
     await playerMedal.focus();
     await expect(playerMedal).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByText("Accessible Player Award description.")).toBeVisible();
+    await expect(medalDescription).toBeVisible();
+
+    await page.mouse.move(0, 0);
+    const manageAwards = page.getByRole("button", { name: "Manage Awards", exact: true });
+    const awardPanel = page.getByRole("region", { name: "Manage Player Awards", exact: true });
+    await expect(manageAwards).toHaveAttribute("aria-expanded", "false");
+    await expect(awardPanel).toBeHidden();
+    await manageAwards.focus();
+    await page.keyboard.press("Enter");
+    await expect(manageAwards).toHaveAttribute("aria-expanded", "true");
+    await expect(awardPanel).toBeVisible();
+    await expect(awardPanel.getByRole("button", { name: `Remove ${playerAwardName}`, exact: true })).toBeVisible();
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const dimensions = await page.evaluate(() => ({
+        viewport: window.innerWidth,
+        document: document.documentElement.scrollWidth,
+      }));
+      expect(dimensions.document, `Award management overflow at ${width}px`)
+        .toBeLessThanOrEqual(dimensions.viewport + 1);
+    }
+    await manageAwards.click();
+    await expect(awardPanel).toBeHidden();
+    await manageAwards.click();
+    await awardPanel.getByRole("button", { name: `Remove ${playerAwardName}`, exact: true }).click();
+    await expect(page.getByRole("status")).toHaveText("Player Award removed.");
+    expect(await db.playerAwardGrant.count({ where: { playerId, awardId: playerAwardId } })).toBe(0);
+    await expect(playerMedal).toHaveCount(0);
+    await page.reload();
+    await manageAwards.click();
+    await awardPanel.getByRole("combobox", { name: "Player Award", exact: true }).selectOption(playerAwardId);
+    await awardPanel.getByRole("button", { name: "Grant Award", exact: true }).click();
+    await expect(page.getByRole("status")).toHaveText("Player Award granted.");
+    expect(await db.playerAwardGrant.count({ where: { playerId, awardId: playerAwardId } })).toBe(1);
+    await page.reload();
+    await expect(playerMedal).toBeVisible();
+
+    await page.context().clearCookies();
+    await page.reload();
+    await expect(playerMedal).toBeVisible();
+    await expect(manageAwards).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Grant Award", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: `Remove ${playerAwardName}`, exact: true })).toHaveCount(0);
     await page.goto(`/units/${rootUnitId}`);
     await expect(page.getByRole("heading", { name: "Unit Awards" })).toBeVisible();
     await expect(page.getByRole("heading", { name: unitAwardName })).toBeVisible();

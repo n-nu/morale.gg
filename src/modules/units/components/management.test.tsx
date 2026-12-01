@@ -162,7 +162,7 @@ test("public Award sections render empty states, accessible descriptions, and sc
     manageableAwardIds={[]}
   />);
   assert.match(emptyPlayer, /No Awards have been granted to this Player/);
-  assert.doesNotMatch(emptyPlayer, /Grant a Player Award/);
+  assert.doesNotMatch(emptyPlayer, /Manage Awards|Grant Award|Remove Award/);
 
   const playerHtml = renderToStaticMarkup(<PlayerAwardsSection
     playerId="player-stable-id"
@@ -197,7 +197,10 @@ test("public Award sections render empty states, accessible descriptions, and sc
   assert.doesNotMatch(playerHtml, /rounded-full border border-edge-strong/);
   assert.match(playerHtml, /For bravery/);
   assert.match(playerHtml, /Remove Award/);
-  assert.match(playerHtml, /Grant a Player Award/);
+  assert.match(playerHtml, />Manage Awards<\/button>/);
+  assert.match(playerHtml, /hidden=""[^>]*role="region" aria-label="Manage Player Awards"/);
+  assert.match(playerHtml, /aria-label="Remove Valor"/);
+  assert.match(playerHtml, /Grant Award/);
   assert.match(playerHtml, /name="playerId" value="player-stable-id"/);
   assert.match(playerHtml, /value="award-available"/);
 
@@ -209,6 +212,29 @@ test("public Award sections render empty states, accessible descriptions, and sc
   />);
   assert.match(missingImageHtml, /aria-label="Valor medal details"/);
   assert.match(missingImageHtml, /border border-edge bg-surface-2/);
+  assert.doesNotMatch(missingImageHtml, /Manage Awards|Grant Award|Remove Award/);
+
+  const grantOnlyHtml = renderToStaticMarkup(<PlayerAwardsSection
+    playerId="player-stable-id"
+    awards={[assigned]}
+    available={[available]}
+    manageableAwardIds={[]}
+  />);
+  assert.match(grantOnlyHtml, />Manage Awards<\/button>/);
+  assert.match(grantOnlyHtml, /Grant Award/);
+  assert.doesNotMatch(grantOnlyHtml, /Remove Award/);
+  assert.doesNotMatch(grantOnlyHtml, /<option value="award-player"/);
+
+  const scopedHtml = renderToStaticMarkup(<PlayerAwardsSection
+    playerId="player-stable-id"
+    awards={[assigned, { ...assigned, id: "other-root-award", name: "Other Root Award" }]}
+    available={[]}
+    manageableAwardIds={[assigned.id]}
+  />);
+  assert.match(scopedHtml, /Other Root Award medal details/);
+  assert.match(scopedHtml, /aria-label="Remove Valor"/);
+  assert.doesNotMatch(scopedHtml, /aria-label="Remove Other Root Award"/);
+  assert.doesNotMatch(scopedHtml, /name="awardId" value="other-root-award"/);
 
   const orphanedPlayerHtml = renderToStaticMarkup(<PlayerAwardsSection
     playerId="former-player"

@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import "./globals.css";
 
 import { AuthNav } from "./auth-nav";
 import { NavLink } from "./nav-link";
+import { hasValidStagingAccessSession, isStagingAccessEnabled, STAGING_ACCESS_COOKIE } from "@/lib/staging-access";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -22,7 +25,15 @@ export const metadata: Metadata = {
     "morale.gg: statistics, rosters, and event management for organized multiplayer-game communities.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  if (isStagingAccessEnabled()) {
+    const requestHeaders = await headers();
+    if (requestHeaders.get("x-staging-public-route") !== "true") {
+      const cookieStore = await cookies();
+      const token = cookieStore.get(STAGING_ACCESS_COOKIE)?.value;
+      if (!(await hasValidStagingAccessSession(token))) redirect("/staging-access");
+    }
+  }
   return (
     <html
       lang="en"
