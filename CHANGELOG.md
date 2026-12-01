@@ -1,5 +1,14 @@
 # Changelog: morale.gg
 
+## 2026-11-30 (website administration)
+
+- Date: 2026-11-30
+- Ticket ID: TKT-20261130-221500-001
+- Change: Added the website-administration dashboard at `/admin` with a Root Nations module: website admins can view existing Root Nations and atomically bootstrap a new top-level Nation with an existing Auth.js User as its initial Commander holding the canonical full-root permission grants. Added structured security events for Root Nation creation, page/workflow/browser tests, and documentation.
+- Reason: Allow authorized website administrators to bootstrap Root Nations for communities, implementing the RootUnit operations accepted by ADR-20260915-002 using the ADR-20260915-003 website-admin capability.
+- Affected contracts/modules: Units module (new `server/root-nations.ts` workflows and `/admin` route adapters); shared website-admin lib gained structured event logging. No schema, migration, or cross-module contract change. `/staging-admin` and the Staging gateway are unchanged.
+- Commit reference: N/A
+
 ## 2026-11-30
 
 - Ticket ID: TKT-20261130-214500-001

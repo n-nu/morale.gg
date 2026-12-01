@@ -11,9 +11,9 @@ modules:
   - module_id: units
     path: src/modules/units
     status: active
-    version: 0.5
-    last_reviewed: 2026-11-03
-    updated_by_ticket: TKT-20261102-000050-001
+    version: 0.6
+    last_reviewed: 2026-11-30
+    updated_by_ticket: TKT-20261130-221500-001
   - module_id: players
     path: src/modules/players
     manifest: src/modules/players/MODULE.md

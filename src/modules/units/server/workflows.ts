@@ -21,6 +21,7 @@ import {
   validateGrant,
   validateImageReference,
   validateUnitProfile,
+  validateWebsiteAccountEmail,
 } from "../validation";
 
 type UnitDatabase = PrismaClient;
@@ -29,13 +30,7 @@ function isKnownError(error: unknown, code: string): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
 }
 
-function validEmail(value: unknown): string {
-  const email = requiredText(value, "Email", 254);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) {
-    throw new UnitManagementError("Enter a valid website account email.");
-  }
-  return email;
-}
+const validEmail = validateWebsiteAccountEmail;
 
 async function destinationContainsUnit(
   tx: Prisma.TransactionClient,
