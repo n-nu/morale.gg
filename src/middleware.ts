@@ -9,6 +9,7 @@ const STAGING_ACCESS_COOKIE = "morale_staging_access";
 function isPublicStagingRoute(pathname: string): boolean {
   return (
     pathname === "/staging-access" ||
+    pathname === "/staging-admin" ||
     pathname.startsWith("/api/staging-access/") ||
     pathname.startsWith("/api/auth/") ||
     pathname === "/api/health" ||
