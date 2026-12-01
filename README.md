@@ -4,6 +4,8 @@ morale.gg is a working information and statistics system for organized multiplay
 
 ## Project Submission
 
+- [Staging application](https://staging.morale.gg) — custom access code, then
+  normal Google authentication; no shared code is published here
 - [Working Application / Run Instructions](#setup)
 - [GitHub Repository](https://github.com/n-nu/morale.gg)
 - [Requirements](docs/MVP_REQUIREMENTS.md)
@@ -11,10 +13,24 @@ morale.gg is a working information and statistics system for organized multiplay
 - [Setup](#setup)
 - [Verification](docs/VERIFICATION.md)
 - [MVP Demonstration](docs/MVP_DEMO.md)
+- [Milestone 3 final report](docs/MILESTONE-3-FINAL-REPORT.md)
+- [Milestone 3 metrics](docs/MILESTONE-3-METRICS.md)
+- [AI-assisted workflow evidence](docs/AI-ASSISTED-WORKFLOW-STAGING-ACCESS.md)
+- [Risk register](docs/RISK-REGISTER.md)
+- [Maintenance and support](docs/MAINTENANCE-SUPPORT-PLAN.md)
+- [Semester retrospective](docs/SEMESTER-RETROSPECTIVE.md)
+- [Contribution statement](docs/CONTRIBUTION-STATEMENT.md)
+- [Live demo plan](docs/LIVE-DEMO-PLAN.md)
 
-**Application availability:** Production is not launched. Run the application
-locally at `http://localhost:3000`; hosted Preview and Staging readiness must be
-verified separately as described below.
+**Release status:** The live Staging application is at
+`https://staging.morale.gg` and is protected by the application-side temporary
+access gateway. An authorized access code is followed by ordinary Google
+authentication. Production is intentionally not launched; the current
+Staging commit is not a tagged `v1.0` release.
+
+**Repository status:** This is a private educational project (`package.json`
+marks it private). No root license file is present; ask the project owner
+before redistributing or reusing the source.
 
 ## MVP
 
@@ -53,6 +69,7 @@ Useful commands:
 | Lint | `npm run lint` |
 | Type-check | `npm run type-check` |
 | Tests | `npm test` |
+| Coverage | `npm run test:coverage` |
 | Production build | `npm run build` |
 
 The production build generates Prisma Client automatically. Prisma requires
@@ -111,6 +128,11 @@ Set the Google OAuth redirect URI to `http://localhost:3000/api/auth/callback/go
 | `STAGING_ACCESS_ENABLED` | Set to `"true"` only for a staging-mode test deployment; production always takes precedence and disables Staging routes. |
 | `STAGING_ACCESS_CODE_SECRET` | Separate server secret for keyed HMAC hashing of temporary access codes. Configure for hosted staging. |
 | `STAGING_ACCESS_SESSION_SECRET` | Separate server secret for hashing staging session cookie tokens. Configure for hosted staging. |
+
+`VERCEL_ENV` and `VERCEL` are provider-supplied deployment identifiers; do not
+set them manually in hosted deployments. `NODE_ENV` is managed by Next.js.
+`QA_STAGING`, `QA_PRODUCTION`, `QA_BASE_URL`, and `UNITS_DEMO_MODE` are
+test-only controls, not hosted Staging or Production configuration.
 
 ### Create the database and root Unit
 
@@ -179,14 +201,16 @@ required check only after browser setup is demonstrated to be deterministic.
 The intended path is feature branch -> PR Preview and CI -> merge to `staging`
 -> private tester verification -> eventual `staging` to `main` PR. `staging`
 is a release candidate; `main` is production-approved code, not staging.
-Production launch is deferred, and the staging configuration below must be
-verified before pre-production CD can be called complete.
+Production launch is deferred. As of 2026-11-30, the canonical Staging domain
+reaches the app-side gateway, the Staging migration is applied, and anonymous
+route checks pass. See the [Milestone 3 report](docs/MILESTONE-3-FINAL-REPORT.md)
+for precise evidence and remaining demo/release actions.
 
 | Environment | Branch / trigger | URL and audience | Database and secrets |
 |---|---|---|---|
 | Local | Any working branch; start Compose or `npm run dev` | `http://localhost:3000`; developers | Docker PostgreSQL and local `.env` |
 | Preview | Feature branch push / PR; Vercel Preview | Vercel-generated URL; developers and reviewers | Neon `preview`; Vercel Preview variables |
-| Staging | Merge to `staging`; Vercel Preview branch deployment | `https://staging.morale.gg` when configured; approved private testers | Neon `staging`; Preview variables scoped specifically to Git branch `staging` |
+| Staging | Merge to `staging`; Vercel branch deployment | `https://staging.morale.gg`; temporary gateway code, then approved Google users | Neon `staging`; branch-specific Staging variables |
 | Production | `main`; future production deployment only | `https://morale.gg`, not released; future public audience | Neon `production`; future Production-scoped secrets, not configured in this phase |
 
 Vercel Preview's `DATABASE_URL`, `AUTH_SECRET`, `AUTH_GOOGLE_ID`, and
@@ -237,23 +261,13 @@ explicitly run the disposable database/migration procedure in
 [docs/VERIFICATION.md](docs/VERIFICATION.md). Do not enable this flag merely to
 make ordinary local demo sign-in or PR Previews private.
 
-The application's public pages are not a tester authorization boundary.
-Keep Vercel Authentication with Standard Protection enabled for all Preview
-deployments, including the staging branch domain and generated URLs; verify
-that anonymous requests are denied before sharing. Grant approved external
-testers access to the staging branch through Vercel access requests, without
-repository write access. Hobby permits one external user; additional testers
-may require a plan change. Audit and revoke unneeded shareable links and
-automation bypasses. Do not use a shareable bypass link as an approved-user
-allowlist. Recheck domain protection and tester access after every settings
-change; do not rely on an obscure URL or the app's sign-in page.
-
-If Vercel Deployment Protection on the `staging` environment blocks
-`staging.morale.gg` before Next.js can serve `/staging-access`, the repository
-owner must use the provider UI to add a domain or deployment exception for
-`staging.morale.gg` or otherwise allow application-side gateway traffic.
-Preserve Protection for ordinary generated PR Preview URLs. This repository
-does not change Vercel or DNS settings automatically.
+Keep Vercel Standard Protection enabled for generated PR Preview deployments.
+The `staging.morale.gg` domain has a narrow exception under Vercel **Settings >
+Deployment Protection > Deployment Protection Exceptions**, so requests reach
+the application-side gateway. Do not exempt generated Preview URLs or use a
+shareable bypass link as an allowlist. Recheck the exception and Preview
+protection after provider-setting changes; this repository does not change
+Vercel or DNS settings automatically.
 
 Create Neon `staging` from the clean `production` baseline, never from Preview
 test data. Before a Staging deployment that needs schema changes, verify the
@@ -264,17 +278,21 @@ Never run `prisma migrate dev`, `prisma migrate reset`, or `demo:reset` against
 hosted Staging or Production. Neon environment-pull commands can overwrite
 local `.env`; keep the Docker URL there.
 
-After configuration, verify the Staging build and database connectivity, then
-smoke-test `/`, `/players`, `/units`, and `/events` as an approved tester.
-Check Google sign-in and confirm `/dev/sign-in` is unavailable. Also confirm
-anonymous users cannot access Staging and Preview does not use Staging data.
-CI gates merges into `staging`; Git-triggered Preview deployments may start
+The 2026-11-30 anonymous smoke check observed `/staging-access` returning 200,
+`/`, `/staging-admin`, `/players`, `/units`, and `/events` redirecting to the
+gateway, and `/dev/sign-in` returning 404. The Neon Staging branch reports all
+26 migrations applied and both access tables present. A valid-code flow and
+authenticated role checks still require a privately issued grant and prepared
+Staging demo identities/data; see the [live demo plan](docs/LIVE-DEMO-PLAN.md).
+The configured secret values are intentionally not recorded here.
+
+CI gates merges into `staging`; Git-triggered Vercel deployments may start
 before CI finishes and are not themselves a CI gate.
 
-**Pre-production CD: incomplete until the Staging domain, secrets, access,
-deployment, and smoke checks are verified. Production CD/public launch:
-deferred.** Do not promote `staging` to `main` during this phase. A future
-production-release task must configure Production secrets and Google OAuth,
-apply and verify Production migrations, configure `morale.gg`, promote via a
-protected PR, run production smoke checks, define rollback, and authorize
-public launch.
+**Staging deployment and migration are verified; authenticated demo access,
+role checks, and deployed secret-value verification remain before the Staging
+demo is fully ready. Production CD/public launch is deferred.** Do not promote
+`staging` to `main` during this phase. A future production-release task must
+configure Production secrets and Google OAuth, apply and verify Production
+migrations, configure `morale.gg`, promote via a protected PR, run production
+smoke checks, define rollback, and authorize public launch.
