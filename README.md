@@ -123,7 +123,7 @@ Set the Google OAuth redirect URI to `http://localhost:3000/api/auth/callback/go
 | `DEV_SIGN_IN_ENABLED` | `"true"` enables `/dev/sign-in` under `npm run dev` only; ignored by production builds. |
 | `ROOT_UNIT_COMMANDER_USER_ID` | Required only for `db:seed` (Google-account root setup below). |
 | `ROOT_UNIT_NAME` | Optional display name for the initial root Unit. |
-| `WEBSITE_ADMIN_USER_IDS` | Optional comma-separated Auth.js User IDs for bootstrap website administrators; server-side only. Not needed for the demo. |
+| `WEBSITE_ADMIN_USER_IDS` | Optional comma-separated Auth.js User IDs for bootstrap website administrators; server-side only and required for `/admin`. Not needed for the demo. |
 | `APP_ENV` | Explicit deployment environment: `local`, `preview`, `staging`, or `production`. |
 | `STAGING_ACCESS_ENABLED` | Set to `"true"` only for a staging-mode test deployment; production always takes precedence and disables Staging routes. |
 | `STAGING_ACCESS_CODE_SECRET` | Separate server secret for keyed HMAC hashing of temporary access codes. Configure for hosted staging. |
@@ -290,6 +290,26 @@ branch domain. Do not attach the apex `morale.gg` during this phase. Register
 `https://staging.morale.gg/api/auth/callback/google` on the Staging Google
 client. Preview deployment URLs change, so their Google callback origins need
 an explicit strategy. Environment changes require a new deployment.
+
+### Website administration (`/admin`)
+
+`/admin` is the platform administration dashboard for website administrators.
+It is ordinary application functionality (valid in Staging and future
+Production) and requires an authenticated Auth.js User whose `User.id` is in
+`WEBSITE_ADMIN_USER_IDS`; everyone else receives 404. Unit-scoped roles such
+as Commander or Manager never grant access. On Staging it stays behind the
+Staging access gateway like other application pages; it is not gated by
+`STAGING_ACCESS_ENABLED`.
+
+`/admin/root-nations` lists existing Root Nations and bootstraps new ones: the
+administrator enters the Nation profile and the website-account email of an
+existing Auth.js User, and one transaction creates the top-level Unit, its
+RootUnit designation, that User's Commander (level-0) membership, and the
+canonical full-root permission grants (the same set the demo root Commander
+holds). The assigned User can then manage the Nation through normal Unit
+management; they do not become a website administrator. `/admin` is separate from
+`/staging-admin`, which only manages temporary Staging access codes; `/admin`
+shows a navigation link to it when the Staging gateway is enabled.
 
 ### Staging Access Gateway
 

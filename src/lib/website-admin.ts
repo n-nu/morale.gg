@@ -32,3 +32,17 @@ export async function getAuthenticatedUserId(): Promise<string | null> {
 export async function isCurrentUserWebsiteAdmin(): Promise<boolean> {
   return isWebsiteAdmin({ id: await getAuthenticatedUserId() });
 }
+
+export function logWebsiteAdminSecurityEvent(
+  event:
+    | "root_nation.created"
+    | "root_nation.create_failed",
+  details: Record<string, string | number | boolean> = {},
+): void {
+  const record = { event, ...details };
+  if (event === "root_nation.create_failed") {
+    console.warn(JSON.stringify(record));
+  } else {
+    console.info(JSON.stringify(record));
+  }
+}

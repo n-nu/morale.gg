@@ -2,9 +2,9 @@
 module_id: units
 path: src/modules/units
 status: active
-version: 0.5
-last_reviewed: 2026-11-03
-updated_by_ticket: TKT-20261102-000050-001
+version: 0.6
+last_reviewed: 2026-11-30
+updated_by_ticket: TKT-20261130-221500-001
 ---
 
 # Units
@@ -86,6 +86,17 @@ does not permit a new grant.
 `canSubmitAudit` authorizes atomic-unit creation, Audit draft creation, and
 Audit finalization for a target Unit through the Audits consumer contract; it
 does not authorize command-group management.
+
+Website administration consumes the Units-owned Root Nation bootstrap:
+`server/root-nations.ts` provides `listRootNations` and
+`rootNationWorkflows().createRootNation`, both bounded by the ADR-20260915-003
+website-administrator capability. The `/admin` overview and
+`/admin/root-nations` route adapters (under `src/app/admin/`) render the
+website-admin dashboard: Root Nation listing and the bootstrap form that
+creates a top-level Unit, its RootUnit designation, the initial Commander
+(level-0) membership, and the canonical full-root origin permission grants for
+an existing Auth.js User selected by website-account email, in one
+Serializable transaction. Unauthorized visitors receive 404.
 
 ## Inputs
 Public reads accept a persisted Unit ID. Management actions resolve the
@@ -175,9 +186,11 @@ in-scope Unit. Player assignment additionally requires current membership in
 the Award's RootUnit. Orphaned Player Award removal is restricted to the
 RootUnit owner or full-root Award manager. Players owns and enforces roster
 mutations through `canManageRoster`; Units consumes its stable-ID active-Unit
-read for Award scope validation. The server-only Commander bootstrap uses the bounded
-website-administrator capability from ADR-20260915-003; it does not create Unit
-authority or generalized RBAC.
+read for Award scope validation. The server-only Commander bootstrap and the
+Root Nation creation/bootstrap workflows use the bounded website-administrator
+capability from ADR-20260915-003 (implementing the RootUnit operations accepted
+by ADR-20260915-002); they do not create generalized RBAC, and website-admin
+status grants no ordinary Unit-scoped permission.
 
 ## Internal Structure
 `src/app/units/units.css` scopes the dark visual directory, profile header,
@@ -208,6 +221,10 @@ unchanged. Player membership Unit IDs are read through the Players contract
 rather than by querying Players persistence directly.
 `server/statistics-source.ts` provides read-only direct Unit identity and
 deduplicated descendant subtree resolution for Statistics perspectives.
+`server/root-nations.ts` owns the website-admin Root Nation list and the atomic
+Root Nation bootstrap. The circular Unit/RootUnit foreign keys are satisfied by
+one SQL statement, and the deferred database triggers validate root and
+Commander consistency at commit. Its route adapters live in `src/app/admin/`.
 
 ## Extension Points
 Local read presentation and query improvements may preserve this boundary. Future cross-module consumers require an approved documented contract before integration.
@@ -226,8 +243,10 @@ stored hierarchy cycles. The complete descendant tree remains visible and may
 use a locally scrollable region on narrow screens. Historically used Units
 cannot be deleted in MVP; no archive/tombstone state or history cascade is
 provided. Player roster persistence and mutations are owned by Players; demo
-Units have no persistent rosters or assigned commander. Commander bootstrap is
-server-only and has no public UI.
+Units have no persistent rosters or assigned commander. Commander bootstrap for
+existing Units remains server-only; Root Nation creation has the website-admin
+`/admin/root-nations` UI. Root Nation deletion or ownership transfer has no UI
+or workflow yet.
 
 ## Related Contracts
 - `docs/contracts/players-units-roster-read.md` (stable).

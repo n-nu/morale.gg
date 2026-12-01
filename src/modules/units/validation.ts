@@ -47,6 +47,14 @@ export function requiredText(
   return text;
 }
 
+export function validateWebsiteAccountEmail(value: unknown): string {
+  const email = requiredText(value, "Email", 254);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) {
+    throw new UnitManagementError("Enter a valid website account email.");
+  }
+  return email;
+}
+
 export function optionalText(
   value: unknown,
   label: string,
