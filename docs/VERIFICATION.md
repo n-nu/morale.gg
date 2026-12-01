@@ -30,6 +30,7 @@ npm run test:dev-sign-in
 npm run test:auth-nav
 npm run test:demo-seed
 npm run test:staging-access
+npm run test:staging-maintenance
 ```
 
 For Staging gateway browser verification, run the application with
@@ -45,6 +46,21 @@ HttpOnly/SameSite cookie attributes, revocation, and `/dev/sign-in` 404 behavior
 Source inspection verifies the Secure setting for production/Vercel; the browser
 test does not assert it. The test
 uses only the disposable QA database and removes its temporary grant afterward.
+
+For Staging database-maintenance browser verification (destructive), use only a
+disposable local QA database — never live Neon Staging. Start the server with
+`APP_ENV=staging` and `WEBSITE_ADMIN_USER_IDS=demo-user-root-commander` on a
+`demo:reset`-seeded QA database, then in the test terminal set the same QA
+`DATABASE_URL` plus `QA_STAGING_MAINTENANCE=true` and run:
+
+```bash
+npm run test:browser -- tests/browser/admin-staging-maintenance.spec.ts
+```
+
+The spec wipes all domain data and reseeds only the minimal demo world, so run
+it after (or separately from) the rest of the browser suite and re-run
+`npm run demo:reset` afterwards if the QA database is reused. Without
+`QA_STAGING_MAINTENANCE=true` the spec skips.
 
 For the database-backed MVP integration surfaces, run these one at a time against the configured local database. They mutate isolated fixture rows and should not be run as parallel files against the same database:
 

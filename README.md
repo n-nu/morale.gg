@@ -311,6 +311,32 @@ management; they do not become a website administrator. `/admin` is separate fro
 `/staging-admin`, which only manages temporary Staging access codes; `/admin`
 shows a navigation link to it when the Staging gateway is enabled.
 
+### Staging Database Maintenance (`/admin`, Staging only)
+
+On the canonical Staging deployment (`APP_ENV="staging"`), `/admin` shows a
+**Database Maintenance** section with two website-administrator actions:
+
+- **Wipe Staging Data** removes application/domain data (Audits and their
+  children, Event battle structure and results, participation, Events,
+  memberships, authority and delegation records, Rank/Award catalogs and
+  grants, Players, Units, and Root Nations) in one transaction. It always
+  preserves Auth.js identity records (`User`, `Account`, `Session`,
+  `VerificationToken`), Staging access grants/sessions, the schema, and
+  `_prisma_migrations`, so administrators can still sign in, reopen `/admin`,
+  and reseed afterwards, and TA access codes keep working. The wipe requires
+  typing `WIPE STAGING` in a confirmation modal; the server re-validates the
+  phrase independently.
+- **Reseed Demo Data** runs the same service as `npm run demo:seed:minimal`
+  (deterministic and idempotent; see
+  [Minimal additive demo seed](#minimal-additive-demo-seed-local-or-staging)).
+
+Both actions require an authenticated website administrator
+(`WEBSITE_ADMIN_USER_IDS`) and the explicit `APP_ENV="staging"` marker;
+`STAGING_ACCESS_ENABLED="true"` alone never enables them, Unit-scoped roles and
+Staging access codes never qualify, and in Production the section is absent and
+direct requests receive 404. `npm run test:staging-maintenance` covers the
+authorization matrix and the wipe/reseed behavior against a disposable schema.
+
 ### Staging Access Gateway
 
 The canonical Staging deployment requires a temporary server-controlled access
