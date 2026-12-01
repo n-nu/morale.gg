@@ -107,6 +107,10 @@ Set the Google OAuth redirect URI to `http://localhost:3000/api/auth/callback/go
 | `ROOT_UNIT_COMMANDER_USER_ID` | Required only for `db:seed` (Google-account root setup below). |
 | `ROOT_UNIT_NAME` | Optional display name for the initial root Unit. |
 | `WEBSITE_ADMIN_USER_IDS` | Optional comma-separated Auth.js User IDs for bootstrap website administrators; server-side only. Not needed for the demo. |
+| `APP_ENV` | Explicit deployment environment: `local`, `preview`, `staging`, or `production`. |
+| `STAGING_ACCESS_ENABLED` | Set to `"true"` only for a staging-mode test deployment; production always takes precedence and disables Staging routes. |
+| `STAGING_ACCESS_CODE_SECRET` | Separate server secret for keyed HMAC hashing of temporary access codes. Configure for hosted staging. |
+| `STAGING_ACCESS_SESSION_SECRET` | Separate server secret for hashing staging session cookie tokens. Configure for hosted staging. |
 
 ### Create the database and root Unit
 
@@ -203,6 +207,36 @@ branch domain. Do not attach the apex `morale.gg` during this phase. Register
 client. Preview deployment URLs change, so their Google callback origins need
 an explicit strategy. Environment changes require a new deployment.
 
+### Staging Access Gateway
+
+The canonical Staging deployment requires a temporary server-controlled access
+session before application content is served. It is separate from Google login
+and application roles. Set `APP_ENV="staging"` and
+`STAGING_ACCESS_ENABLED="true"` on the Staging deployment, plus separate
+`STAGING_ACCESS_CODE_SECRET` and `STAGING_ACCESS_SESSION_SECRET` values. Do not
+enable the gateway in ordinary Preview or Production environments. Production
+always wins if `APP_ENV` or `VERCEL_ENV` identifies it, and Staging-only pages
+and APIs return 404 there.
+
+Configure `WEBSITE_ADMIN_USER_IDS` with the Auth.js User ID of the Staging
+Owner. In that deployment, open `/staging-admin`, enter a purpose, expiration
+(1–30 days), and optional redemption limit, then copy the code shown once.
+Send the code to the tester. `/staging-access` accepts readable codes, creates
+an HttpOnly staging cookie, and then continues to normal application auth.
+Revoking or expiring a grant invalidates all sessions derived from it.
+
+The session lifetime is 24 hours and is always capped by the grant expiration.
+Codes and session tokens are stored only as keyed HMAC hashes; plaintext codes
+appear once in the creation response and are never written to browser storage
+or application logs. The redemption endpoint is rate limited and enforces
+maximum redemptions transactionally. `/dev/sign-in` remains local-only and is
+404 on Staging and Production.
+
+For local or isolated browser testing, set `STAGING_ACCESS_ENABLED="true"` and
+explicitly run the disposable database/migration procedure in
+[docs/VERIFICATION.md](docs/VERIFICATION.md). Do not enable this flag merely to
+make ordinary local demo sign-in or PR Previews private.
+
 The application's public pages are not a tester authorization boundary.
 Keep Vercel Authentication with Standard Protection enabled for all Preview
 deployments, including the staging branch domain and generated URLs; verify
@@ -213,6 +247,13 @@ may require a plan change. Audit and revoke unneeded shareable links and
 automation bypasses. Do not use a shareable bypass link as an approved-user
 allowlist. Recheck domain protection and tester access after every settings
 change; do not rely on an obscure URL or the app's sign-in page.
+
+If Vercel Deployment Protection on the `staging` environment blocks
+`staging.morale.gg` before Next.js can serve `/staging-access`, the repository
+owner must use the provider UI to add a domain or deployment exception for
+`staging.morale.gg` or otherwise allow application-side gateway traffic.
+Preserve Protection for ordinary generated PR Preview URLs. This repository
+does not change Vercel or DNS settings automatically.
 
 Create Neon `staging` from the clean `production` baseline, never from Preview
 test data. Before a Staging deployment that needs schema changes, verify the
