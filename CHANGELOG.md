@@ -2,6 +2,13 @@
 
 ## 2026-11-30
 
+- Ticket ID: TKT-20261130-214500-001
+- Change: Let the exact Staging administration route reach its existing Google-session and website-admin allowlist checks without a tester code.
+- Reason: Resolve the first-code bootstrap deadlock without opening application content, changing roles, or enabling Staging routes in Production.
+- Verification: Middleware admission/isolation and page authorization regressions; see the ticket.
+
+## 2026-11-30
+
 - Date: 2026-11-30
 - Ticket ID: TKT-20261130-200234-001
 - Change: Added a persistent, Staging-only temporary access gateway with keyed-hash code/grant storage, secure server sessions, Owner-admin grant creation/revocation, rate limiting, environment isolation, proxy protection, unit coverage, and browser verification.

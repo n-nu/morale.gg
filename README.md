@@ -219,11 +219,28 @@ always wins if `APP_ENV` or `VERCEL_ENV` identifies it, and Staging-only pages
 and APIs return 404 there.
 
 Configure `WEBSITE_ADMIN_USER_IDS` with the Auth.js User ID of the Staging
-Owner. In that deployment, open `/staging-admin`, enter a purpose, expiration
+administrator (the Staging database `User.id`, not an email, Google provider ID,
+or `Player.id`). Use bare comma-separated IDs such as `user-1,user-2` in Vercel's
+value field, without literal quotes or JSON brackets. Surrounding whitespace on
+each entry is trimmed; empty entries (including trailing commas) deny access.
+No additional Owner or application role is required.
+
+Sign in with Google at `/api/auth/signin`, then open `/staging-admin`.
+This exact route does not require a tester code, so administrators can create
+the first grant; its page and server actions still require Staging, an
+authenticated database User ID, and an exact allowlist match. Other application
+pages remain behind the gateway. Enter a purpose, expiration
 (1–30 days), and optional redemption limit, then copy the code shown once.
 Send the code to the tester. `/staging-access` accepts readable codes, creates
 an HttpOnly staging cookie, and then continues to normal application auth.
 Revoking or expiring a grant invalidates all sessions derived from it.
+
+The allowlist is read server-side at request time, but Vercel environment
+changes apply only to new deployments. After updating the Preview variable
+scoped to branch `staging`, create a successful **Preview** deployment of that
+branch. Do not select a Production rebuild. The browser `/api/auth/session`
+response omits the ID by default; Auth.js v5 server-side `auth()` preserves the
+Prisma adapter's database User, including its ID.
 
 The session lifetime is 24 hours and is always capped by the grant expiration.
 Codes and session tokens are stored only as keyed HMAC hashes; plaintext codes
