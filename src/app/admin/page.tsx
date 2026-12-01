@@ -3,9 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { isStagingAccessEnabled } from "@/lib/staging-access";
+import { isStagingMaintenanceEnabled } from "@/lib/staging-maintenance";
 import { prisma } from "@/lib/prisma";
 import { formatLastActive, getOnlineUsers } from "@/lib/presence";
 import { getAuthenticatedUserId, isWebsiteAdmin } from "@/lib/website-admin";
+
+import { DatabaseMaintenance } from "./database-maintenance";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +88,20 @@ export default async function AdminOverviewPage() {
             Staging Access Management
           </Link>
           <p className="mt-1 text-sm text-muted">Temporary access codes for the Staging gateway.</p>
+        </section>
+      )}
+      {isStagingMaintenanceEnabled() && (
+        <section className="rounded-[10px] border border-edge bg-surface p-5">
+          <p className="text-xs font-bold uppercase tracking-[0.12em] text-gold">Staging Environment Only</p>
+          <h2 className="mt-1 text-lg font-bold text-white">Database Maintenance</h2>
+          <p className="mt-2 max-w-3xl text-sm text-muted">
+            Wipe Staging application/demo data or restore the minimal synthetic demo dataset. Auth
+            users, Staging access grants, the schema, and migration history are always preserved.
+            These controls are unavailable outside the Staging environment.
+          </p>
+          <div className="mt-4">
+            <DatabaseMaintenance />
+          </div>
         </section>
       )}
     </div>
