@@ -79,6 +79,12 @@ export default async function AdminOverviewPage() {
             </Link>
             <span className="ml-2 text-muted">View existing Root Nations and bootstrap new ones.</span>
           </li>
+          <li>
+            <Link href="/admin/game" className="font-bold text-gold hover:underline">
+              Game Updates
+            </Link>
+            <span className="ml-2 text-muted">Manage update boundaries and scoreboard stat layouts.</span>
+          </li>
         </ul>
       </div>
       {isStagingAccessEnabled() && (

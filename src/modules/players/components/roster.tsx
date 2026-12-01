@@ -33,7 +33,7 @@ export type RosterEntry = {
   };
 };
 
-const windowLabel = { "14d": "14 Days", "30d": "30 Days", "all-time": "All Time" } as const;
+const windowLabel = { "14d": "14 Days", "30d": "30 Days", "all-time": "All Time", "entire-update": "Entire Update" } as const;
 
 function attendanceLabel(summary: RosterEntry["attendance"]) {
   if (!summary) return "—";
@@ -53,7 +53,7 @@ export function Roster({
   unitId: string;
   entries: RosterEntry[];
   canManage: boolean;
-  window?: "14d" | "30d" | "all-time";
+  window?: "14d" | "30d" | "all-time" | "entire-update";
   statisticsError?: boolean;
   attendanceError?: boolean;
 }) {

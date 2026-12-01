@@ -13,6 +13,13 @@ type AuditEditorProps = {
   auditId: string;
   submitAction: AuditAction;
   previewAction: AuditAction;
+  statDefinitions: Array<{
+    id: string;
+    key: string;
+    label: string;
+    valueCount: number;
+    separator: string | null;
+  }>;
 };
 
 type PreviewRow = { playerId: string; kills: string; deaths: string; assists: string };
@@ -34,7 +41,7 @@ function previewRows(rawData: string): PreviewRow[] {
 const inputClass = "rounded border border-edge bg-surface-2 px-3 py-2 text-sm";
 const labelClass = "flex flex-col gap-1 text-xs font-bold uppercase tracking-wide text-muted";
 
-export function AuditEditor({ auditId, submitAction, previewAction }: AuditEditorProps) {
+export function AuditEditor({ auditId, submitAction, previewAction, statDefinitions }: AuditEditorProps) {
   const [rawData, setRawData] = useState("");
   const [previewState, runPreview, previewPending] = useActionState(previewAction, initialState);
   const [submitState, runSubmit, submitPending] = useActionState(submitAction, initialState);
@@ -122,6 +129,48 @@ export function AuditEditor({ auditId, submitAction, previewAction }: AuditEdito
         <label className={labelClass}>Flag Losses<input name="flagLosses" required min="0" type="number" className={inputClass} /></label>
         <label className={labelClass}>Stars<input name="stars" required min="0" type="number" className={inputClass} /></label>
       </div>
+
+      {statDefinitions.length > 0 ? (
+        <div className="overflow-x-auto rounded border border-edge">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <caption className="border-b border-edge bg-surface-2 px-3 py-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Game scoreboard statistics
+            </caption>
+            <thead className="text-xs uppercase text-muted">
+              <tr>
+                {statDefinitions.map((definition) => (
+                  <th key={definition.id} className="px-3 py-2 text-center">{definition.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-t border-edge">
+                {statDefinitions.map((definition) => (
+                  <td key={definition.id} className="px-3 py-3">
+                    <div className="flex items-center justify-center gap-1">
+                      {Array.from({ length: definition.valueCount }, (_, position) => (
+                        <span key={position} className="contents">
+                          {position > 0 && definition.separator ? (
+                            <span aria-hidden="true" className="text-muted">{definition.separator}</span>
+                          ) : null}
+                          <input
+                            name={`stat:${definition.id}:${position}`}
+                            required
+                            min="0"
+                            type="number"
+                            aria-label={`${definition.label} value ${position + 1}`}
+                            className="w-16 rounded border border-edge bg-surface-2 px-2 py-2 text-center"
+                          />
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap gap-3">
         <button type="submit" formAction={runPreview} disabled={previewPending} className="rounded border border-edge-strong px-4 py-2 text-sm font-bold text-foreground disabled:opacity-50">

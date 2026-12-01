@@ -28,6 +28,7 @@ export const STATISTICS_WINDOW_PHRASES: Record<StatisticsWindow, string> = {
   "14d": "last 14 days",
   "30d": "last 30 days",
   "all-time": "all time",
+  "entire-update": "entire update",
 };
 
 /** Completes "No results …": "in the last 14 days", "on record". */
@@ -35,6 +36,7 @@ export const STATISTICS_WINDOW_SCOPES: Record<StatisticsWindow, string> = {
   "14d": "in the last 14 days",
   "30d": "in the last 30 days",
   "all-time": "on record",
+  "entire-update": "for the entire update",
 };
 
 export type LeaderboardMetric =
