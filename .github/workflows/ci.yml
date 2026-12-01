@@ -93,6 +93,5 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - run: npm run db:generate
       - run: npx next typegen
       - run: npm run build
