@@ -4,6 +4,57 @@ import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUserId, isWebsiteAdmin } from "@/lib/website-admin";
 import { orderedIntervals, previewVersionImpact } from "./index";
 
+export type PublicGameVersion = {
+  id: string;
+  name: string;
+  shortLabel: string | null;
+  effectiveAt: Date;
+  endAt: Date | null;
+};
+
+export async function listPublicGameVersions(): Promise<PublicGameVersion[]> {
+  const versions = await prisma.gameVersion.findMany({
+    select: { id: true, name: true, shortLabel: true, effectiveAt: true },
+    orderBy: { effectiveAt: "asc" },
+  });
+  return orderedIntervals(versions).map(({ version, end }) => ({
+    id: version.id,
+    name: version.name,
+    shortLabel: version.shortLabel ?? null,
+    effectiveAt: version.effectiveAt,
+    endAt: end,
+  }));
+}
+
+export async function resolvePublicGameVersion(
+  gameVersionId?: string | null,
+  now: Date = new Date(),
+): Promise<PublicGameVersion | null> {
+  const versions = await listPublicGameVersions();
+  if (gameVersionId) {
+    return versions.find(({ id }) => id === gameVersionId) ?? null;
+  }
+  const current = [...versions]
+    .reverse()
+    .find(({ effectiveAt }) => effectiveAt.getTime() <= now.getTime());
+  return current ?? versions[0] ?? null;
+}
+
+export async function listPublicGameStatDefinitions(gameVersionId: string) {
+  return prisma.gameStatDefinition.findMany({
+    where: { gameVersionId, active: true },
+    select: {
+      id: true,
+      key: true,
+      label: true,
+      sortOrder: true,
+      valueCount: true,
+      separator: true,
+    },
+    orderBy: { sortOrder: "asc" },
+  });
+}
+
 async function requireWebsiteAdmin() {
   const userId = await getAuthenticatedUserId();
   if (!userId || !isWebsiteAdmin({ id: userId })) throw new Error("Website administrator access required.");

@@ -8,7 +8,7 @@ const windowLabels: Record<StatisticsWindow, string> = {
   "14d": "14 Days",
   "30d": "30 Days",
   "entire-update": "Entire Update",
-  "all-time": "All Time",
+  "all-time": "Entire Update",
 };
 
 const unitTypeFilters = [

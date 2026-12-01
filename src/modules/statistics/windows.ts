@@ -31,7 +31,9 @@ export function getStatisticsWindowRange(
   const versionEnd = versionBounds?.end?.getTime() ?? now.getTime();
   const candidateEnd = Math.min(now.getTime(), versionEnd);
   const candidateStart = candidateEnd - WINDOW_LENGTHS_MS[window];
-  const end = new Date(candidateEnd);
+  const end = versionBounds?.end && candidateEnd === versionEnd
+    ? new Date(candidateEnd)
+    : new Date(candidateEnd + 1);
   const start = new Date(Math.max(candidateStart, versionStart));
   return {
     window,
@@ -44,7 +46,8 @@ export function isEventTimeInStatisticsWindow(
   occurredAt: Date,
   range: StatisticsWindowRange,
 ): boolean {
-  if (range.start === null || range.end === null) return true;
   const occurredAtMs = occurredAt.getTime();
-  return occurredAtMs >= range.start.getTime() && occurredAtMs <= range.end.getTime();
+  if (range.start !== null && occurredAtMs < range.start.getTime()) return false;
+  if (range.end !== null && occurredAtMs >= range.end.getTime()) return false;
+  return true;
 }

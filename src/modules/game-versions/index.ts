@@ -1,6 +1,7 @@
 export type GameVersion = {
   id: string;
   name: string;
+  shortLabel?: string | null;
   effectiveAt: Date;
 };
 

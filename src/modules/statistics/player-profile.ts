@@ -13,6 +13,7 @@ import { buildCommanderPlayerStatistics, type CommanderUnitStatistics } from "./
 import { buildGeneralPlayerStatistics, type GeneralPlayerStatistics } from "./general";
 import { deriveRatio, type RatioMetric } from "./ratios";
 import { buildRankerPlayerStatistics, type RankerUnitTypeStatistics } from "./ranker";
+import { resolvePublicGameVersion } from "@/modules/game-versions/server";
 import {
   DEFAULT_STATISTICS_WINDOW,
   getStatisticsWindowRange,
@@ -87,6 +88,7 @@ export type PlayerProfileStatistics = {
 export type GetPlayerProfileStatisticsOptions = {
   gamePlayerId: string;
   window?: StatisticsWindow;
+  gameVersionId?: string;
   unitType?: AuditUnitType | null;
   playerPage?: number;
   commanderPage?: number;
@@ -253,6 +255,7 @@ function generalHistoryRows(
 export async function getPlayerProfileStatistics({
   gamePlayerId,
   window = DEFAULT_STATISTICS_WINDOW,
+  gameVersionId,
   unitType = null,
   playerPage = 1,
   commanderPage = 1,
@@ -274,12 +277,24 @@ export async function getPlayerProfileStatistics({
     };
   }
 
-  const range = getStatisticsWindowRange(window, now);
-  const selectedEventTimes = (await getCanonicalEventTimes())
+  const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
+  if (gameVersionId && !version) return {
+    gamePlayerId: normalizedPlayerId,
+    window,
+    unitType,
+    playerSummary: [],
+    playerHistory: historyPage([], playerPage),
+    commanderSummary: [],
+    commanderHistory: historyPage([], commanderPage),
+    generalSummary: null,
+    generalHistory: historyPage([], generalPage),
+  };
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const selectedEventTimes = (await getCanonicalEventTimes(undefined, version?.id))
     .filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range));
   const selectedEventIds = selectedEventTimes.map(({ eventId }) => eventId);
   const eventTimeById = new Map(selectedEventTimes.map(({ eventId, occurredAt }) => [eventId, occurredAt]));
-  const source = await getEffectiveFinalizedAuditObservations(selectedEventIds);
+  const source = await getEffectiveFinalizedAuditObservations(selectedEventIds, version?.id);
 
   const playerSummary = buildRankerPlayerStatistics(source.rankerAggregates)
     .find(({ gamePlayerId: id }) => id === normalizedPlayerId)

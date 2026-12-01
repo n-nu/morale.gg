@@ -44,3 +44,11 @@ test("historical update windows clamp to the selected update interval", () => {
   assert.equal(entire.start?.toISOString(), start.toISOString());
   assert.equal(entire.end?.toISOString(), end.toISOString());
 });
+
+test("selected update end is exclusive", () => {
+  const start = new Date("2026-09-01T00:00:00.000Z");
+  const end = new Date("2026-11-30T00:00:00.000Z");
+  const entire = getStatisticsWindowRange("entire-update", new Date("2026-12-15T00:00:00.000Z"), { start, end });
+  assert.equal(isEventTimeInStatisticsWindow(new Date(end.getTime() - 1), entire), true);
+  assert.equal(isEventTimeInStatisticsWindow(end, entire), false);
+});

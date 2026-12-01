@@ -176,6 +176,15 @@ test("public Unit leaderboard orders metrics and keeps per-Player averages secon
       flagCaptures: 7,
       flagLosses: 2,
       stars: 3,
+      dynamicStats: [{
+        definitionId: "flags",
+        key: "flags",
+        label: "Flags",
+        sortOrder: 0,
+        valueCount: 2,
+        separator: " / ",
+        positions: [{ position: 0, value: 3 }, { position: 1, value: 2 }],
+      }],
     },
     players: [],
   } satisfies import("@/modules/statistics/event-battle").EventBattleAtomicUnit;
@@ -190,6 +199,15 @@ test("public Unit leaderboard orders metrics and keeps per-Player averages secon
       },
       DEFENDER: null,
     }}
+    dynamicDefinitions={[{
+      definitionId: "flags",
+      key: "flags",
+      label: "Flags",
+      sortOrder: 0,
+      valueCount: 2,
+      separator: " / ",
+      positions: [],
+    }]}
   />);
   const headers = [...html.matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map((match) => match[1]);
 
@@ -201,10 +219,13 @@ test("public Unit leaderboard orders metrics and keeps per-Player averages secon
     "Deaths",
     "Assists",
     "K/D",
+    "Tickets",
     "Flag Captures",
     "Flag Losses",
     "Stars",
+    "Flags",
   ]);
+  assert.match(html, /3 \/ 2/);
   assert.match(html, /avg 4 \/ player/);
   assert.match(html, /avg 3 \/ player/);
   assert.match(html, /avg 1\.83 \/ player/);

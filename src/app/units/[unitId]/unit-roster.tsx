@@ -13,9 +13,11 @@ import { formatRatio } from "@/modules/statistics/leaderboard-model";
 export async function UnitRoster({
   unitId,
   window,
+  gameVersionId,
 }: {
   unitId: string;
   window: StatisticsWindow;
+  gameVersionId?: string;
 }) {
   const [entries, userId] = await Promise.all([
     getCurrentRoster(unitId),
@@ -27,7 +29,7 @@ export async function UnitRoster({
   let statisticsError = false;
   if (entries.length > 0) {
     try {
-      const ranker = await getRankerStatistics(window);
+      const ranker = await getRankerStatistics(window, new Date(), gameVersionId);
       for (const player of ranker.players) {
         rankerByPlayer.set(player.gamePlayerId, {
           distinctEvents: player.distinctEvents,
@@ -56,6 +58,7 @@ export async function UnitRoster({
         gamePlayerId: entry.player.playerId,
         unitId,
         window,
+        gameVersionId,
       }),
     ] as const));
     for (const [gamePlayerId, summary] of summaries) {

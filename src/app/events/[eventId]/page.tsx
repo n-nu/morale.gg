@@ -205,6 +205,7 @@ export default async function EventDetailPage({
             {event.defenderName ? (
               <MetaCard label="Defenders">{event.defenderName}</MetaCard>
             ) : null}
+            <MetaCard label="Game Update">{event.gameVersion.name}</MetaCard>
             <MetaCard
               label="Participation"
               sub={
@@ -235,6 +236,7 @@ export default async function EventDetailPage({
                 sideSummaries={battleStatistics?.sideSummaries ?? { ATTACKER: null, DEFENDER: null }}
                 groups={battleStatistics?.groups ?? []}
                 ungroupedAtomicUnits={battleStatistics?.ungroupedAtomicUnits ?? []}
+                dynamicDefinitions={battleStatistics?.dynamicDefinitions ?? []}
               />
               <PublicBattleStructure
                 result={resultState?.effective?.value ?? null}

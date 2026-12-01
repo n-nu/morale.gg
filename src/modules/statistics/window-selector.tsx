@@ -8,7 +8,7 @@ const windowLabels: Record<StatisticsWindow, string> = {
   "14d": "14 Days",
   "30d": "30 Days",
   "entire-update": "Entire Update",
-  "all-time": "All Time",
+  "all-time": "Entire Update",
 };
 
 export function StatisticsWindowSelector({ value }: { value: StatisticsWindow }) {
@@ -46,5 +46,41 @@ export function StatisticsWindowSelector({ value }: { value: StatisticsWindow })
         </button>
       ))}
     </div>
+  );
+}
+
+export function GameVersionSelector({
+  versions,
+  value,
+}: {
+  versions: Array<{ id: string; name: string }>;
+  value: string | null;
+}) {
+  const router = useRouter();
+  const pathname = usePathname() || "/";
+  const searchParams = useSearchParams();
+
+  const applyVersion = (nextVersion: string) => {
+    const next = new URLSearchParams(searchParams.toString());
+    next.set("version", nextVersion);
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  };
+
+  return (
+    <label className="flex min-w-44 flex-col gap-1">
+      <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-faint">Game Update</span>
+      <select
+        value={value ?? ""}
+        onChange={(event) => applyVersion(event.target.value)}
+        className="rounded-lg border border-edge bg-surface px-3 py-2 text-sm font-bold text-foreground"
+        aria-label="Game Update"
+      >
+        {versions.map((version) => (
+          <option key={version.id} value={version.id}>
+            {version.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

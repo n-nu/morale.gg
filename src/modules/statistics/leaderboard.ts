@@ -35,8 +35,8 @@ function partitionByType(entries: Array<{ unitType: LeaderboardUnitType; row: Le
   }));
 }
 
-async function getPlayersBoard(window: StatisticsWindow, now: Date): Promise<LeaderboardPartition[]> {
-  const ranker = await getRankerStatistics(window, now);
+async function getPlayersBoard(window: StatisticsWindow, now: Date, gameVersionId?: string): Promise<LeaderboardPartition[]> {
+  const ranker = await getRankerStatistics(window, now, gameVersionId);
   return partitionByType(
     ranker.players.flatMap((player) =>
       player.unitTypes.map((stats) => ({
@@ -58,8 +58,8 @@ async function getPlayersBoard(window: StatisticsWindow, now: Date): Promise<Lea
   );
 }
 
-async function getCommandersBoard(window: StatisticsWindow, now: Date): Promise<LeaderboardPartition[]> {
-  const commander = await getCommanderStatistics(window, now);
+async function getCommandersBoard(window: StatisticsWindow, now: Date, gameVersionId?: string): Promise<LeaderboardPartition[]> {
+  const commander = await getCommanderStatistics(window, now, gameVersionId);
   return partitionByType(
     commander.players.flatMap((player) =>
       player.unitTypes.map((stats) => ({
@@ -82,8 +82,8 @@ async function getCommandersBoard(window: StatisticsWindow, now: Date): Promise<
   );
 }
 
-async function getGeneralsBoard(window: StatisticsWindow, now: Date): Promise<LeaderboardPartition[]> {
-  const general = await getGeneralStatistics(window, now);
+async function getGeneralsBoard(window: StatisticsWindow, now: Date, gameVersionId?: string): Promise<LeaderboardPartition[]> {
+  const general = await getGeneralStatistics(window, now, gameVersionId);
   return [{
     unitType: null,
     rows: general.players.map((player) => ({
@@ -101,8 +101,8 @@ async function getGeneralsBoard(window: StatisticsWindow, now: Date): Promise<Le
   }];
 }
 
-async function getUnitsBoard(window: StatisticsWindow, now: Date): Promise<LeaderboardPartition[]> {
-  const performance = await getDirectUnitPerformanceForAllUnits(window, now);
+async function getUnitsBoard(window: StatisticsWindow, now: Date, gameVersionId?: string): Promise<LeaderboardPartition[]> {
+  const performance = await getDirectUnitPerformanceForAllUnits(window, now, gameVersionId);
   return partitionByType(
     performance.units.flatMap((unit) =>
       unit.unitTypes.map((stats) => ({
@@ -125,7 +125,7 @@ async function getUnitsBoard(window: StatisticsWindow, now: Date): Promise<Leade
   );
 }
 
-const BOARD_READERS: Record<LeaderboardBoard, (window: StatisticsWindow, now: Date) => Promise<LeaderboardPartition[]>> = {
+const BOARD_READERS: Record<LeaderboardBoard, (window: StatisticsWindow, now: Date, gameVersionId?: string) => Promise<LeaderboardPartition[]>> = {
   players: getPlayersBoard,
   commanders: getCommandersBoard,
   generals: getGeneralsBoard,
@@ -137,8 +137,9 @@ export async function getLeaderboard(
   board: LeaderboardBoard,
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
+  gameVersionId?: string,
 ): Promise<LeaderboardData> {
-  const partitions = await BOARD_READERS[board](window, now);
+  const partitions = await BOARD_READERS[board](window, now, gameVersionId);
   const playerIds = [...new Set(
     partitions.flatMap(({ rows }) => rows.flatMap((row) =>
       row.subject.kind === "player" ? [row.subject.gamePlayerId] : [],

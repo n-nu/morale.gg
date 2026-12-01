@@ -27,7 +27,8 @@ import {
   resolveStatisticsWindow,
   StatisticsErrorState,
 } from "@/modules/statistics/presentation";
-import { StatisticsWindowSelector } from "@/modules/statistics/window-selector";
+import { GameVersionSelector, StatisticsWindowSelector } from "@/modules/statistics/window-selector";
+import { listPublicGameVersions, resolvePublicGameVersion } from "@/modules/game-versions/server";
 import { UnitStatisticsSections } from "@/modules/statistics/unit-presentation";
 import { UnitRoster } from "./unit-roster";
 
@@ -38,9 +39,9 @@ export default async function UnitPage({
   searchParams,
 }: {
   params: Promise<{ unitId: string }>;
-  searchParams: Promise<{ window?: string | string[] }>;
+  searchParams: Promise<{ window?: string | string[]; version?: string | string[] }>;
 }) {
-  const [{ unitId }, { window }] = await Promise.all([params, searchParams]);
+  const [{ unitId }, { window, version: versionParam }] = await Promise.all([params, searchParams]);
   const [hierarchy, userId, unitAwards] = await Promise.all([
     getPublicUnitHierarchy(unitId),
     getAuthenticatedUserId(),
@@ -51,6 +52,16 @@ export default async function UnitPage({
   if (!unit) notFound();
 
   const selectedWindow = resolveStatisticsWindow(window);
+  const rawVersion = typeof versionParam === "string" ? versionParam : undefined;
+  const [versions, resolvedVersion] = await Promise.all([
+    listPublicGameVersions(),
+    resolvePublicGameVersion(rawVersion),
+  ]);
+  const now = new Date();
+  const selectedVersion = resolvedVersion ?? [...versions].reverse()
+    .find((candidate) => candidate.effectiveAt.getTime() <= now.getTime())
+    ?? versions[0]
+    ?? null;
   type DirectPerformance = Awaited<ReturnType<typeof getDirectUnitPerformance>>;
   let statistics: {
     direct: DirectPerformance;
@@ -60,9 +71,9 @@ export default async function UnitPage({
   let statisticsError = false;
   try {
     const [allDirect, organizational, average] = await Promise.all([
-      getDirectUnitPerformanceForAllUnits(selectedWindow),
-      getOrganizationalUnitPerformance(unitId, selectedWindow),
-      getAverageUnitPerformance(unitId, selectedWindow),
+      getDirectUnitPerformanceForAllUnits(selectedWindow, now, selectedVersion?.id),
+      getOrganizationalUnitPerformance(unitId, selectedWindow, now, undefined, selectedVersion?.id),
+      getAverageUnitPerformance(unitId, selectedWindow, now, undefined, selectedVersion?.id),
     ]);
     const directForUnit = allDirect.units.find((entry) => entry.unitId === unitId);
     statistics = {
@@ -191,12 +202,15 @@ export default async function UnitPage({
           <SectionHeading id="roster-heading" title="Roster" />
           <p className="py-3 text-sm text-muted">Rosters are available for persisted Units. Sample units have no roster.</p>
         </section>
-      ) : <UnitRoster unitId={unitId} window={selectedWindow} />}
+      ) : <UnitRoster unitId={unitId} window={selectedWindow} gameVersionId={selectedVersion?.id} />}
 
       <section className="mt-8" aria-labelledby="unit-statistics-heading">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <SectionHeading id="unit-statistics-heading" title="Unit Statistics" detail={selectedWindow} />
-          <StatisticsWindowSelector value={selectedWindow} />
+          <div className="flex flex-wrap items-end gap-3">
+            <GameVersionSelector versions={versions} value={selectedVersion?.id ?? null} />
+            <StatisticsWindowSelector value={selectedWindow} />
+          </div>
         </div>
         <div className="mt-4">
           {statisticsError ? (

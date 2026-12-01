@@ -6,6 +6,7 @@ import type {
   EventBattleGroup,
   EventBattleSide,
   EventBattleSideSummary,
+  EventBattleDynamicStat,
 } from "@/modules/statistics/event-battle";
 import { PlayerIdentity } from "@/modules/players/components/player-identity";
 import type { PlayerIdentityPresentation } from "@/modules/players/identity";
@@ -141,6 +142,19 @@ function formatMetric(value: number) {
   return value.toFixed(2).replace(/\.?0+$/, "");
 }
 
+function formatDynamicStat(
+  definition: EventBattleDynamicStat,
+  values: EventBattleDynamicStat[] | undefined,
+): string {
+  const observed = values?.find(({ definitionId }) => definitionId === definition.definitionId);
+  if (!observed || observed.positions.length === 0) return "—";
+  const byPosition = new Map(observed.positions.map(({ position, value }) => [position, value]));
+  const separator = definition.separator?.trim() || " / ";
+  const positions = Array.from({ length: definition.valueCount }, (_, index) => byPosition.get(index));
+  if (positions.some((value) => value === undefined)) return "—";
+  return positions.map((value) => String(value)).join(separator);
+}
+
 function atomicUnitsInGroups(groups: EventBattleGroup[]): EventBattleAtomicUnit[] {
   return groups.flatMap((group) => [
     ...group.atomicUnits,
@@ -209,10 +223,12 @@ export function PublicEventStatistics({
   groups,
   ungroupedAtomicUnits,
   sideSummaries,
+  dynamicDefinitions = [],
 }: {
   groups: EventBattleGroup[];
   ungroupedAtomicUnits: EventBattleAtomicUnit[];
   sideSummaries: Record<EventBattleSide, EventBattleSideSummary | null>;
+  dynamicDefinitions?: EventBattleDynamicStat[];
 }) {
   const companies = [
     ...ungroupedAtomicUnits,
@@ -247,9 +263,15 @@ export function PublicEventStatistics({
                 <th scope="col" className="px-3 py-2.5">Deaths</th>
                 <th scope="col" className="px-3 py-2.5">Assists</th>
                 <th scope="col" className="px-3 py-2.5">K/D</th>
+                <th scope="col" className="px-3 py-2.5">Tickets</th>
                 <th scope="col" className="px-3 py-2.5">Flag Captures</th>
                 <th scope="col" className="px-3 py-2.5">Flag Losses</th>
                 <th scope="col" className="px-3 py-2.5">Stars</th>
+                {dynamicDefinitions.map((definition) => (
+                  <th key={definition.definitionId} scope="col" className="px-3 py-2.5">
+                    {definition.label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-edge/70">
@@ -277,9 +299,15 @@ export function PublicEventStatistics({
                       <LeaderboardMetric value={summary?.assists ?? null} average={summary?.averagesPerPlayer?.assists} label="Assists" />
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{summary ? ratioDisplay(summary.kdr) : "—"}</td>
+                    <td className="px-3 py-2.5 tabular-nums">{summary?.tickets ?? "—"}</td>
                     <td className="px-3 py-2.5 tabular-nums">{summary?.flagCaptures ?? "—"}</td>
                     <td className="px-3 py-2.5 tabular-nums">{summary?.flagLosses ?? "—"}</td>
                     <td className="px-3 py-2.5 tabular-nums">{summary?.stars ?? "—"}</td>
+                    {dynamicDefinitions.map((definition) => (
+                      <td key={definition.definitionId} className="px-3 py-2.5 tabular-nums">
+                        {formatDynamicStat(definition, summary?.dynamicStats)}
+                      </td>
+                    ))}
                   </tr>
                 );
               })}
