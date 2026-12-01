@@ -165,6 +165,66 @@ npm run demo:reset -- --confirm-demo-reset
 
 Seeded manager identities have no passwords or Google Accounts. Locally they are reachable only through the development sign-in described above; there is no password login, and production has no impersonation flow.
 
+### Minimal additive demo seed (local or Staging)
+
+```bash
+npm run demo:seed:minimal
+```
+
+Unlike `demo:reset`, this command is **additive and idempotent**: it never
+deletes or overwrites existing records, and running it repeatedly leaves one
+copy of the same dataset (re-runs report records as reused). It creates one
+clearly synthetic demo Nation — `Demo Kingdom` with the `1st Demo Regiment`,
+`Alpha Company`, and `Bravo Company` — ten synthetic Players
+(`DemoFalcon`, `DemoWolf`, …), active memberships plus one historical period,
+one completed `Demo Grand Battle` Event with a two-sided battle structure,
+two finalized Audits, and an effective Event result, so the public Units,
+Players, Events, Statistics, and Leaderboard pages have useful demonstration
+data. All records carry deterministic `demo-seed-*`/`Demo*` identifiers and a
+`SYNTHETIC DEMO DATA` description.
+
+Safety rules, enforced by the command:
+
+- **Production is refused.** Execution fails closed when `NODE_ENV`,
+  `APP_ENV`, or `VERCEL_ENV` is `production`.
+- **Hosted Staging requires explicit opt-in.** A non-loopback database host is
+  seeded only when both `APP_ENV=staging` and `ALLOW_STAGING_DEMO_SEED=true`
+  are set. Loopback (localhost) targets run without extra flags.
+- The command prints only a record summary — never the database URL,
+  credentials, or session material.
+
+To let an existing signed-in account manage the demo Nation, set
+`DEMO_SEED_MANAGER_USER_ID` to that account's Auth.js `User.id` before
+running the seed. The User must already exist; the seed grants normal
+Unit-scoped permissions over the demo Nation only and never website-admin
+authority. The synthetic `Demo Kingdom Commander` User has no Auth.js Account
+and cannot sign in anywhere.
+
+To seed hosted Staging from a local checkout (PowerShell example; the
+variables override `.env` values for this session only):
+
+```powershell
+$env:DATABASE_URL = "<staging-postgresql-url>"   # from the secret store; never commit it
+$env:APP_ENV = "staging"
+$env:ALLOW_STAGING_DEMO_SEED = "true"
+$env:DEMO_SEED_MANAGER_USER_ID = "<existing staging User.id>"  # optional
+npm run demo:seed:minimal
+```
+
+Warnings and limitations:
+
+- Staging seeding is additive; never run `demo:reset`, `prisma migrate reset`,
+  or `prisma migrate dev` against hosted Staging.
+- The data is entirely synthetic and intended for demonstration/testing only.
+- Finalized Audits are immutable by design, so no automated cleanup command is
+  provided; removing the demo Nation afterwards requires manual database
+  administration.
+- The seed adds a second RootUnit on a database that already has one. Local
+  `demo:reset` refuses databases with more than one RootUnit, so on a local
+  development database prefer `demo:reset` for the full demo world and use
+  the minimal seed on an empty local database or on Staging.
+
+
 ### Run
 
 ```bash
