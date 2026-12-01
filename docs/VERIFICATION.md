@@ -41,7 +41,9 @@ npm run test:browser -- tests/browser/staging-access.spec.ts
 ```
 
 The browser check verifies gateway gating, invalid-code feedback, valid redemption,
-secure cookie attributes, revocation, and `/dev/sign-in` 404 behavior. The test
+HttpOnly/SameSite cookie attributes, revocation, and `/dev/sign-in` 404 behavior.
+Source inspection verifies the Secure setting for production/Vercel; the browser
+test does not assert it. The test
 uses only the disposable QA database and removes its temporary grant afterward.
 
 For the database-backed MVP integration surfaces, run these one at a time against the configured local database. They mutate isolated fixture rows and should not be run as parallel files against the same database:
@@ -176,6 +178,69 @@ After stopping the test servers, remove only the QA container/network with:
 ```powershell
 docker compose -p morale-qa -f tests/compose.qa.yaml down
 ```
+
+### Milestone 3 finalization audit — 2026-11-30
+
+The clean verification checkout was based on `origin/staging` at
+`a0767502e2f4b2cb7b440b85343ea877725f2e0b`. It used Node 24.15.0/npm 11.12.1
+and a separate PostgreSQL 16 Compose project on loopback port 5542 with
+temporary storage. No hosted database was used by local tests.
+
+- `npm ci`: passed. npm reported 13 advisories (10 moderate, 3 high) in the
+  installed dependency graph; this summary did not classify production vs
+  development dependencies. No `npm audit` triage or dependency changes were
+  made.
+- Prisma validate/generate and `prisma migrate deploy`: passed on the disposable
+  database; all 26 repository migrations applied. The guarded demo reset was
+  explicitly confirmed for that local QA target only.
+- `npm run test:coverage`: 188 server/domain and 64 presentation tests passed,
+  252/252 total, with no failures or skips. Coverage: statements 80.48%, lines
+  80.48%, branches 79.88%, functions 85.56%. The first attempt had one opaque,
+  non-reproducing failure for the Event schedule migration test; the isolated
+  test and a fresh full rerun both passed.
+- `npm run lint`: passed. A typecheck before Next.js route types had been
+  generated reported missing `PageProps`/`LayoutProps`; after the production
+  build generated those types, `npm run type-check` passed. CI's Quality job
+  uses `npx next typegen` before typecheck.
+- `npm run test:staging-access`: 5/5 passed.
+- `npm run build`: passed. `docker build --file Dockerfile ...` built the
+  production target successfully. The temporary image, QA container/network,
+  and local `.env` were removed after verification.
+- The Staging access Playwright test passed 1/1 against a local
+  Staging-mode production server and the isolated QA database. It covered
+  anonymous gating, invalid-code denial, valid-code redemption, HttpOnly and
+  SameSite cookie attributes, revocation invalidation, and `/dev/sign-in` 404.
+  Source inspection confirmed the Secure cookie setting for production/Vercel;
+  the browser test did not assert it. A separate disposable-DB lifecycle smoke
+  passed for expired-grant denial, one-redemption enforcement, HMAC-only
+  code/session storage, and revocation invalidation. Neither check used the
+  hosted Staging database or created a live grant.
+- Anonymous live HTTP checks on `staging.morale.gg`: `/staging-access` 200;
+  `/`, `/staging-admin`, `/players`, `/units`, and `/events` 307 to the gateway;
+  `/dev/sign-in` 404. The browser test and live anonymous checks do not prove
+  authorized Google sign-in or live admin access.
+- Read-only Neon Staging inspection found 26/26 migrations applied, the
+  Staging access migration applied, both access tables present, one `User`, and
+  zero `Unit`, `Player`, or `Event` rows. No pre-migration counts were recorded,
+  so this is not a before/after preservation comparison. No Preview or
+  Production database was queried or changed.
+- PR #42 and PR #43 each passed `CI / Quality`, `CI / Test`, `CI / Build`, and
+  the Vercel deployment check. PR #42 merged to `staging` as
+  `98a06c72579aa1a83c89df492b9a222ab513661f`; PR #43 merged as
+  `a0767502e2f4b2cb7b440b85343ea877725f2e0b`. The live Vercel configuration
+  has a narrow exception for `staging.morale.gg`; generated PR Preview
+  deployments retain Standard Protection.
+
+The TypeScript issue caused by `neon.ts` is resolved by verifying the tracked
+branch contents in a clean worktree: the helper is untracked and excluded by
+`.git/info/exclude`, while `tsconfig.json` includes `**/*.ts`. It is not in the
+PR and no `@neon/config/v1` dependency was added.
+
+The hosted Staging variables were reported as configured by the owner; secret
+values were not inspected or recorded. No authorized Staging grant, Google
+identity, or synthetic app dataset was available, so redemption/admin/role
+checks against the hosted deployment remain manual. Production, `main`, and
+release tags were not changed.
 
 ### Branch/review/release audit — 2026-10-29
 
