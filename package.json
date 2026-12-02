@@ -22,7 +22,7 @@
     "test:demo-seed": "tsx --test src/lib/demo-seed.test.ts",
     "test:demo-seed-minimal": "dotenv -e .env -- tsx --test src/lib/minimal-demo-seed.test.ts",
     "test:staging-access": "tsx --conditions react-server --test src/lib/staging-access.test.ts",
-    "test:staging-maintenance": "dotenv -e .env -- tsx --conditions react-server --test src/lib/staging-maintenance.test.ts src/app/admin/maintenance-actions.test.ts",
+    "test:staging-maintenance": "dotenv -e .env -- tsx --conditions react-server --test src/lib/staging-maintenance.test.ts src/app/dev/maintenance-actions.test.ts",
     "db:generate": "dotenv -e .env -- prisma generate",
     "db:validate": "dotenv -e .env -- prisma validate",
     "db:migrate": "dotenv -e .env -- prisma migrate dev",

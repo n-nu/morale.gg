@@ -102,6 +102,7 @@ function installSource({ withEvents = true } = {}) {
       playerId,
       robloxUsername: playerId === "p-named" ? "RobloxNey" : null,
       robloxAvatarUrl: null,
+      blacklistRecords: [],
     })),
   });
   Object.defineProperty(prisma.event, "findMany", {

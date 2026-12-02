@@ -42,8 +42,8 @@ export async function createRootNationAction(
       rootUnitId: nation.id,
       commanderUserId: nation.commanderUserId,
     });
-    revalidatePath("/admin");
-    revalidatePath("/admin/root-nations");
+    revalidatePath("/dev");
+    revalidatePath("/dev/root-nations");
     revalidatePath("/units");
     return { error: null, created: { id: nation.id, name: nation.name } };
   } catch (error) {

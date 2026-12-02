@@ -4,5 +4,5 @@ import { isStagingAccessEnabled } from "@/lib/staging-access";
 
 export default function LegacyStagingAdminPage() {
   if (!isStagingAccessEnabled()) notFound();
-  redirect("/admin/staging");
+  redirect("/dev/staging");
 }

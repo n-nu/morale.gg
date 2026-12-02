@@ -17,7 +17,7 @@ test("legacy Staging admin route redirects to the new route", async (t) => {
   replacement.exports = {
     notFound: () => { throw notFound; },
     redirect: (path: string) => {
-      assert.equal(path, "/admin/staging");
+      assert.equal(path, "/dev/staging");
       throw redirect;
     },
   };

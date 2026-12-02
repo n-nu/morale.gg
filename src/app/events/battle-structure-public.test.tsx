@@ -48,7 +48,7 @@ test("public Battle Structure keeps Company structure compact and Player results
           flagLosses: 0,
           stars: 2,
         },
-        players: [{ position: 1, playerId: "player-1", robloxUsername: "Adler", robloxAvatarUrl: null, role: "COMMANDER", kills: 10, deaths: 0, assists: 2, kdr: ratio }],
+        players: [{ position: 1, playerId: "player-1", robloxUsername: "Adler", robloxAvatarUrl: null, role: "COMMANDER", kills: 10, deaths: 0, assists: 2, kdr: ratio, invalidated: false, blacklisted: false }],
       }],
     }]}
     ungroupedAtomicUnits={[]}

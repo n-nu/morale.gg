@@ -17,6 +17,10 @@ import {
   type StatisticsWindow,
 } from "./windows";
 import { aggregateCanonicalFixedStat } from "./canonical-rate";
+import {
+  filterCompetitiveObservations,
+  getCompetitiveModerationEligibility,
+} from "@/modules/moderation/server/eligibility";
 
 export type RankerUnitTypeStatistics = {
   unitType: AuditUnitType;
@@ -153,13 +157,18 @@ export async function getRankerStatistics(
     .filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range))
     .map(({ eventId }) => eventId);
   const source = await getEffectiveFinalizedAuditObservations(selectedEventIds, version?.id);
+  const gamePlayerIds = [...new Set(source.observations.flatMap((observation) =>
+    observation.playerResults.map((result) => result.gamePlayerId),
+  ))];
+  const moderation = await getCompetitiveModerationEligibility(gamePlayerIds);
+  const competitiveObservations = filterCompetitiveObservations(source.observations, moderation);
   if (filters.eventType || filters.unitType) {
     let players = buildRankerPlayerStatisticsFromObservations(
-      source.observations,
+      competitiveObservations,
       filters.eventType,
       filters.unitType,
     );
-    if (filters.hideLowSamples !== false) {
+    if (filters.hideLowSamples === true) {
       players = players.filter((player) => player.distinctEvents >= 15);
     }
     for (const player of players) {
@@ -183,7 +192,10 @@ export async function getRankerStatistics(
     return { window, players };
   }
 
-  const players = buildRankerPlayerStatistics(source.rankerAggregates);
+  let players = buildRankerPlayerStatisticsFromObservations(competitiveObservations);
+  if (filters.hideLowSamples === true) {
+    players = players.filter((player) => player.distinctEvents >= 15);
+  }
   for (const player of players) {
     for (const stats of player.unitTypes) {
       const observations = source.observations.filter((observation) =>

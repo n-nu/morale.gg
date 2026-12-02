@@ -12,7 +12,10 @@ import { getCanonicalEventTimes } from "@/modules/events/server/statistics-sourc
 import { buildCommanderPlayerStatistics, type CommanderUnitStatistics } from "./commander";
 import { buildGeneralPlayerStatistics, type GeneralPlayerStatistics } from "./general";
 import { deriveRatio, type RatioMetric } from "./ratios";
-import { buildRankerPlayerStatistics, type RankerUnitTypeStatistics } from "./ranker";
+import {
+  buildRankerPlayerStatisticsFromObservations,
+  type RankerUnitTypeStatistics,
+} from "./ranker";
 import { resolvePublicGameVersion } from "@/modules/game-versions/server";
 import {
   DEFAULT_STATISTICS_WINDOW,
@@ -20,6 +23,11 @@ import {
   isEventTimeInStatisticsWindow,
   type StatisticsWindow,
 } from "./windows";
+import {
+  filterCompetitiveObservations,
+  getCompetitiveModerationEligibility,
+} from "@/modules/moderation/server/eligibility";
+import { getInvalidatedEventIds } from "@/modules/moderation/server/queries";
 
 export const PLAYER_PROFILE_HISTORY_PAGE_SIZE = 50;
 
@@ -43,6 +51,7 @@ export type PlayerProfileEventRow = {
   assists: number;
   killDeathRatio: RatioMetric;
   killAssistDeathRatio: RatioMetric;
+  invalidated: boolean;
 };
 
 export type CommanderProfileEventRow = {
@@ -132,6 +141,7 @@ function playerHistoryRows(
   eventTimes: ReadonlyMap<string, Date>,
   gamePlayerId: string,
   unitType: AuditUnitType | null,
+  invalidatedEventIds: ReadonlySet<string>,
 ): PlayerProfileEventRow[] {
   const rows: PlayerProfileEventRow[] = [];
 
@@ -153,6 +163,7 @@ function playerHistoryRows(
       assists: result.assists,
       killDeathRatio: deriveRatio(result.kills, result.deaths, "K"),
       killAssistDeathRatio: deriveRatio(result.kills + result.assists, result.deaths, "K+A"),
+      invalidated: invalidatedEventIds.has(observation.eventId),
     });
   }
 
@@ -295,17 +306,23 @@ export async function getPlayerProfileStatistics({
   const selectedEventIds = selectedEventTimes.map(({ eventId }) => eventId);
   const eventTimeById = new Map(selectedEventTimes.map(({ eventId, occurredAt }) => [eventId, occurredAt]));
   const source = await getEffectiveFinalizedAuditObservations(selectedEventIds, version?.id);
+  const gamePlayerIds = [...new Set(source.observations.flatMap((observation) =>
+    observation.playerResults.map((result) => result.gamePlayerId),
+  ))];
+  const moderation = await getCompetitiveModerationEligibility(gamePlayerIds);
+  const competitiveSourceObservations = filterCompetitiveObservations(source.observations, moderation);
+  const invalidatedEventIds = await getInvalidatedEventIds(normalizedPlayerId);
 
-  const playerSummary = buildRankerPlayerStatistics(source.rankerAggregates)
+  const playerSummary = buildRankerPlayerStatisticsFromObservations(competitiveSourceObservations)
     .find(({ gamePlayerId: id }) => id === normalizedPlayerId)
     ?.unitTypes.filter(({ unitType: type }) => unitTypeMatches(type, unitType)) ?? [];
-  const commanderSummary = buildCommanderPlayerStatistics(source.observations)
+  const commanderSummary = buildCommanderPlayerStatistics(competitiveSourceObservations)
     .find(({ gamePlayerId: id }) => id === normalizedPlayerId)
     ?.unitTypes.filter(({ unitType: type }) => unitTypeMatches(type, unitType)) ?? [];
   const generalSummary = buildGeneralPlayerStatistics(source, new Set(selectedEventIds))
     .find(({ gamePlayerId: id }) => id === normalizedPlayerId) ?? null;
 
-  const playerRows = playerHistoryRows(source.observations, eventTimeById, normalizedPlayerId, unitType);
+  const playerRows = playerHistoryRows(source.observations, eventTimeById, normalizedPlayerId, unitType, invalidatedEventIds);
   const commanderRows = commanderHistoryRows(source.observations, eventTimeById, normalizedPlayerId, unitType);
   const generalRows = generalHistoryRows(source.observations, source.commandGroupDescendants, eventTimeById, normalizedPlayerId);
 

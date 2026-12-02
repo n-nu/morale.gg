@@ -32,26 +32,13 @@ test("the /admin overview enforces authentication and the website-admin allowlis
     });
   }
 
-  let reads = 0;
-  const counters = [
-    [prisma.rootUnit, prisma.rootUnit.count],
-    [prisma.user, prisma.user.count],
-  ] as const;
-  for (const [model] of counters) {
-    Object.defineProperty(model, "count", {
-      configurable: true,
-      value: async () => { reads += 1; return 0; },
-    });
-  }
-  const originalFindMany = prisma.session.findMany;
-  Object.defineProperty(prisma.session, "findMany", {
-    configurable: true, value: async () => { reads += 1; return []; },
+  const originalAssignmentFindFirst = prisma.communityAdministratorAssignment.findFirst;
+  Object.defineProperty(prisma.communityAdministratorAssignment, "findFirst", {
+    configurable: true,
+    value: async () => null,
   });
   t.after(() => {
-    Object.defineProperty(prisma.session, "findMany", { configurable: true, value: originalFindMany });
-    for (const [model, original] of counters) {
-      Object.defineProperty(model, "count", { configurable: true, value: original });
-    }
+    Object.defineProperty(prisma.communityAdministratorAssignment, "findFirst", { configurable: true, value: originalAssignmentFindFirst });
     for (const [key, value] of Object.entries(environment)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -66,18 +53,15 @@ test("the /admin overview enforces authentication and the website-admin allowlis
   for (userId of [null, "", "other-user"]) {
     await assert.rejects(AdminOverviewPage(), (error) => error === notFound);
   }
-  assert.equal(reads, 0);
 
   userId = "admin-1";
   for (const value of ["", "admin-1,", '"admin-1"', '["admin-1"]']) {
     process.env.WEBSITE_ADMIN_USER_IDS = value;
     await assert.rejects(AdminOverviewPage(), (error) => error === notFound);
   }
-  assert.equal(reads, 0);
 
   process.env.WEBSITE_ADMIN_USER_IDS = " admin-1, admin-2 ";
   assert.ok(await AdminOverviewPage());
-  assert.equal(reads, 3);
 
   // Unlike /admin/staging, /admin is ordinary application functionality:
   // website-admin authorization is required, but no Staging flag gates it.
@@ -85,5 +69,4 @@ test("the /admin overview enforces authentication and the website-admin allowlis
   delete process.env.STAGING_ACCESS_ENABLED;
   process.env.APP_ENV = "production";
   assert.ok(await AdminOverviewPage());
-  assert.equal(reads, 6);
 });

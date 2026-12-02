@@ -59,7 +59,7 @@ export async function createStagingGrantAction(
     expirationDays,
     maxRedemptions: maximumRedemptions ?? -1,
   });
-  revalidatePath("/admin/staging");
+  revalidatePath("/dev/staging");
   return { error: null, plaintextCode };
 }
 
@@ -75,7 +75,7 @@ export async function revokeStagingGrantAction(formData: FormData): Promise<void
     await tx.stagingAccessSession.deleteMany({ where: { grantId } });
   });
   logStagingSecurityEvent("grant.revoked", { grantId: grantId.slice(0, 8) });
-  revalidatePath("/admin/staging");
+  revalidatePath("/dev/staging");
 }
 
 export async function deleteStagingGrantAction(formData: FormData): Promise<void> {
@@ -91,5 +91,5 @@ export async function deleteStagingGrantAction(formData: FormData): Promise<void
     throw new Error("Only an existing revoked grant can be deleted.");
   }
   logStagingSecurityEvent("grant.deleted", { grantId: grantId.slice(0, 8), userId });
-  revalidatePath("/admin/staging");
+  revalidatePath("/dev/staging");
 }

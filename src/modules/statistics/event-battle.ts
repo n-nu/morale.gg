@@ -17,6 +17,10 @@ import { playerIdentityLabel, type PlayerIdentityPresentation } from "@/modules/
 import { deriveRatio, type RatioMetric } from "./ratios";
 import { listPublicGameStatDefinitions } from "@/modules/game-versions/server";
 import { getEventById } from "@/modules/events/server/queries";
+import {
+  getActiveBlacklistStatusByPlayerIds,
+  getInvalidatedPlayerIdsForEvent,
+} from "@/modules/moderation/server/queries";
 
 export type EventBattleDynamicStat = {
   definitionId: string;
@@ -37,6 +41,8 @@ export type EventBattlePlayerResult = {
   deaths: number;
   assists: number;
   kdr: RatioMetric;
+  invalidated: boolean;
+  blacklisted: boolean;
 };
 
 export type EventBattleUnitStatistics = {
@@ -97,6 +103,8 @@ function buildAtomicUnit(
   unit: CommandTreeAtomicUnit,
   observation: EffectiveFinalizedAuditObservation | undefined,
   identityFor: (playerId: string) => PlayerIdentityPresentation,
+  invalidatedPlayerIds: ReadonlySet<string>,
+  blacklistedGamePlayerIds: ReadonlySet<string>,
 ): EventBattleAtomicUnit {
   if (observation === undefined) {
     return {
@@ -180,6 +188,8 @@ function buildAtomicUnit(
         deaths: player.deaths,
         assists: player.assists,
         kdr: deriveRatio(player.kills, player.deaths, "K"),
+        invalidated: invalidatedPlayerIds.has(player.gamePlayerId),
+        blacklisted: blacklistedGamePlayerIds.has(player.gamePlayerId),
       };
     }),
   };
@@ -249,6 +259,9 @@ export async function getEventBattleStatistics(eventId: string): Promise<EventBa
     ...commandGroupPlayerIds(structure.groups),
   ];
   const identities = await getPlayerIdentityPresentationBatch(playerIds);
+  const invalidatedPlayerIds = await getInvalidatedPlayerIdsForEvent(normalizedEventId);
+  const blacklistedStatus = await getActiveBlacklistStatusByPlayerIds([...new Set(playerIds)]);
+  const blacklistedGamePlayerIds = new Set(blacklistedStatus.keys());
   const identityById = new Map(identities.map((identity) => [identity.playerId, identity]));
   const identityFor = (playerId: string): PlayerIdentityPresentation => {
     const identity = identityById.get(playerId);
@@ -259,14 +272,26 @@ export async function getEventBattleStatistics(eventId: string): Promise<EventBa
     ...group,
     commanderIdentity: identityFor(group.commanderPlayerId),
     atomicUnits: group.atomicUnits.map((unit) =>
-      buildAtomicUnit(unit, observations.get(unit.id), identityFor),
+      buildAtomicUnit(
+        unit,
+        observations.get(unit.id),
+        identityFor,
+        invalidatedPlayerIds,
+        blacklistedGamePlayerIds,
+      ),
     ),
     children: group.children.map(mapGroup),
   });
 
   const groups = structure.groups.map(mapGroup);
   const ungroupedAtomicUnits = structure.ungroupedAtomicUnits.map((unit) =>
-    buildAtomicUnit(unit, observations.get(unit.id), identityFor),
+    buildAtomicUnit(
+      unit,
+      observations.get(unit.id),
+      identityFor,
+      invalidatedPlayerIds,
+      blacklistedGamePlayerIds,
+    ),
   );
   const allUnits = [...ungroupedAtomicUnits, ...atomicUnitsInGroups(groups)];
 
