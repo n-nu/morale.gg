@@ -77,6 +77,39 @@ Neon:
 4. Protect Staging and Production branches and retain an approved recovery plan.
 5. Preserve 6-hour or longer restore-history policy appropriate to incident needs.
 
+## Staging activation status — 2026-12-02
+
+Read-only hosted verification found:
+
+- Staging: project `broad-night-70490516`, branch
+  `br-proud-field-bbbpwzzu`, database `neondb`, direct endpoint
+  `ep-frosty-hall-bb3bcags.c-15.us-east-1.aws.neon.tech`.
+- The Staging migration history has 30 applied migrations, zero failed
+  migrations, and all four FINAL Audit immutability triggers enabled.
+- Repository migrations `20261202033000_moderation_registry` and
+  `20261202190000_reconcile_game_version_metadata` remain pending. Both are
+  classified as requiring explicit review before Staging migration execution.
+- Project history retention is 6 hours on the current Free plan.
+
+Configured infrastructure:
+
+- GitHub environment `staging` exists.
+- All eight non-secret Staging variables are configured.
+- Vercel project `morale-gg` has an ignore command that exits 0 for
+  `staging` and `main`, skipping independent Git builds. Feature branches exit
+  1 and remain eligible for Preview builds.
+- Neon role `morale_staging_migrator` exists on the Staging branch.
+- Neon branch protection could not be enabled because the current plan has
+  reached its protected-branch limit. This is a remaining owner decision.
+
+Missing before activation:
+
+- GitHub secret `STAGING_DATABASE_URL` with a direct non-pooled role URL.
+- GitHub secret `VERCEL_TOKEN` with project deployment scope.
+- Explicit review and approval of both pending migration classes.
+- A pre-migration recovery branch or separately authorized recovery procedure
+  compatible with the 6-hour history window.
+
 ## Migration policy
 
 Forward migrations are required for released migration changes. Failed or

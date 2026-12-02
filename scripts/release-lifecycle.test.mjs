@@ -159,3 +159,13 @@ test("preview workflows cannot declare hosted migration credentials", async () =
   assert.doesNotMatch(ci, /STAGING_DATABASE_URL|PRODUCTION_DATABASE_URL/);
   assert.match(ci, /127\.0\.0\.1:5432\/morale_gg_ci/);
 });
+
+test("Vercel ignored-build logic reserves Staging and Main", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const check = (ref) => spawnSync(process.execPath, ["scripts/vercel-ignore-build-step.mjs"], {
+    env: { ...process.env, VERCEL_GIT_COMMIT_REF: ref },
+  });
+  assert.equal(check("staging").status, 0);
+  assert.equal(check("main").status, 0);
+  assert.equal(check("feature/test").status, 1);
+});
