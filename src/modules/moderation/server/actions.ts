@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { prisma } from "@/lib/prisma";
 import { requireCommunityAuthority } from "@/modules/community-administration/server/authorization";
+import { enrollModeratedPlayer, lockModerationPlayer } from "./registry";
 
 function reason(formData: FormData): string {
   const value = String(formData.get("reason") ?? "").trim();
@@ -33,8 +34,8 @@ export async function setPlayerBlacklistAction(formData: FormData) {
   }
 
   await prisma.$transaction(async (tx) => {
-    const player = await tx.player.findUnique({ where: { id: playerId }, select: { id: true } });
-    if (!player) throw new Error("Player not found.");
+    await lockModerationPlayer(tx, playerId);
+    await enrollModeratedPlayer(tx, playerId, authority, true);
     const active = await tx.playerBlacklist.findFirst({
       where: {
         playerId,
@@ -95,8 +96,12 @@ export async function editPlayerBlacklistAction(formData: FormData) {
   }
 
   await prisma.$transaction(async (tx) => {
+    const target = await tx.playerBlacklist.findUnique({ where: { id: blacklistId }, select: { playerId: true } });
+    if (!target) throw new Error("Active blacklist not found.");
+    await lockModerationPlayer(tx, target.playerId);
     const current = await tx.playerBlacklist.findUnique({ where: { id: blacklistId } });
     if (!current || current.removedAt) throw new Error("Active blacklist not found.");
+    await enrollModeratedPlayer(tx, current.playerId, authority, true);
     await tx.playerBlacklist.update({
       where: { id: blacklistId },
       data: { classification, expiresAt, reason: privateReason, updatedAt: new Date() },
@@ -127,8 +132,12 @@ export async function unblacklistPlayerAction(formData: FormData) {
   if (!blacklistId) throw new Error("Blacklist is required.");
 
   await prisma.$transaction(async (tx) => {
+    const target = await tx.playerBlacklist.findUnique({ where: { id: blacklistId }, select: { playerId: true } });
+    if (!target) throw new Error("Active blacklist not found.");
+    await lockModerationPlayer(tx, target.playerId);
     const current = await tx.playerBlacklist.findUnique({ where: { id: blacklistId } });
     if (!current || current.removedAt) throw new Error("Active blacklist not found.");
+    await enrollModeratedPlayer(tx, current.playerId, authority);
     await tx.playerBlacklist.update({
       where: { id: blacklistId },
       data: { removedAt: new Date(), updatedAt: new Date() },
@@ -162,8 +171,8 @@ export async function updatePlayerModerationNotesAction(formData: FormData) {
   if (content.length > 20_000) throw new Error("Notes are too long.");
 
   await prisma.$transaction(async (tx) => {
-    const player = await tx.player.findUnique({ where: { id: playerId }, select: { id: true } });
-    if (!player) throw new Error("Player not found.");
+    await lockModerationPlayer(tx, playerId);
+    await enrollModeratedPlayer(tx, playerId, authority);
     const latest = await tx.playerModerationNote.findFirst({
       where: { playerId },
       orderBy: [{ revision: "desc" }],
@@ -204,8 +213,8 @@ export async function invalidatePlayerEventsAction(formData: FormData) {
   if (!playerId || eventIds.length === 0) throw new Error("Player and at least one Event are required.");
 
   await prisma.$transaction(async (tx) => {
-    const player = await tx.player.findUnique({ where: { id: playerId }, select: { id: true } });
-    if (!player) throw new Error("Player not found.");
+    await lockModerationPlayer(tx, playerId);
+    await enrollModeratedPlayer(tx, playerId, authority);
     const eligible = await tx.auditPlayerResult.findMany({
       where: {
         playerId,
@@ -272,6 +281,8 @@ export async function restorePlayerEventsAction(formData: FormData) {
   if (!playerId || eventIds.length === 0) throw new Error("Player and at least one Event are required.");
 
   await prisma.$transaction(async (tx) => {
+    await lockModerationPlayer(tx, playerId);
+    await enrollModeratedPlayer(tx, playerId, authority);
     for (const eventId of eventIds) {
       const existing = await tx.playerEventInvalidation.findUnique({
         where: { playerId_eventId: { playerId, eventId } },

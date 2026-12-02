@@ -44,46 +44,14 @@ export async function getInvalidatedPlayerIdsForEvent(eventId: string) {
   return new Set(records.map((record) => record.player.playerId));
 }
 
-export async function listPlayersWithModerationState(search = "") {
-  const query = search.trim().slice(0, 128);
-  const now = new Date();
-  return prisma.player.findMany({
-    where: query ? {
-      OR: [
-        { playerId: { contains: query, mode: "insensitive" } },
-        { robloxUsername: { contains: query, mode: "insensitive" } },
-      ],
-    } : undefined,
-    select: {
-      id: true,
-      playerId: true,
-      robloxUsername: true,
-      robloxAvatarUrl: true,
-      blacklistRecords: {
-        where: { removedAt: null },
-        orderBy: [{ effectiveAt: "desc" }, { id: "desc" }],
-        take: 1,
-        select: { id: true, classification: true, expiresAt: true, effectiveAt: true, removedAt: true },
-      },
-      invalidations: {
-        where: { restoredAt: null },
-        select: { eventId: true },
-      },
-    },
-    orderBy: [{ robloxUsername: "asc" }, { playerId: "asc" }],
-    take: 100,
-  }).then((players) => players.map((player) => {
-    const latest = player.blacklistRecords[0];
-    const activeBlacklist = latest && (latest.expiresAt === null || latest.expiresAt > now) ? latest : null;
-    return { ...player, activeBlacklist };
-  }));
-}
-
 export async function getPlayerModerationDetails(playerId: string) {
   const [player, notes, history, invalidations, blacklists] = await Promise.all([
     prisma.player.findUnique({
-      where: { id: playerId },
-      select: { id: true, playerId: true, robloxUsername: true, robloxAvatarUrl: true },
+      where: { id: playerId, moderationRegistryEntry: { isNot: null } },
+      select: {
+        id: true, playerId: true, robloxUsername: true, robloxAvatarUrl: true,
+        moderationRegistryEntry: { include: { addedBy: { select: { id: true, name: true } } } },
+      },
     }),
     prisma.playerModerationNote.findMany({
       where: { playerId },
