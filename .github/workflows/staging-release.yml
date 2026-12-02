@@ -1,0 +1,63 @@
+name: Staging release
+
+on:
+  push:
+    branches:
+      - staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-staging
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Migrate and activate Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    env:
+      DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+      RELEASE_DATABASE_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
+      RELEASE_DATABASE_ENDPOINT_ID: ${{ vars.STAGING_NEON_ENDPOINT_ID }}
+      RELEASE_DATABASE_BRANCH_ID: ${{ vars.STAGING_NEON_BRANCH_ID }}
+      RELEASE_DATABASE_NAME: ${{ vars.STAGING_NEON_DATABASE_NAME }}
+      RELEASE_DATABASE_HOST: ${{ vars.STAGING_NEON_DATABASE_HOST }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run db:validate
+      - run: npm run db:generate
+      - name: Preflight migration target
+        run: node scripts/release-lifecycle.mjs preflight staging
+      - name: Inspect Prisma migration status
+        run: npx prisma migrate status
+      - name: Deploy pending migrations
+        run: npx prisma migrate deploy
+      - name: Verify migration status
+        run: npx prisma migrate status
+      - name: Verify released schema
+        run: node scripts/release-lifecycle.mjs verify staging
+      - name: Pull Vercel staging configuration
+        run: npx vercel@latest pull --yes --environment=preview --token="$VERCEL_TOKEN"
+      - name: Build exact release commit
+        run: npx vercel@latest build --yes --token="$VERCEL_TOKEN"
+      - name: Activate exact release commit
+        run: |
+          DEPLOYMENT_URL=$(npx vercel@latest deploy --prebuilt --yes --token="$VERCEL_TOKEN")
+          npx vercel@latest alias set "$DEPLOYMENT_URL" "$STAGING_DOMAIN" --token="$VERCEL_TOKEN"
+          echo "VERCEL_DEPLOYMENT_URL=$DEPLOYMENT_URL" >> "$GITHUB_ENV"
+      - name: Smoke test Staging
+        run: node scripts/release-smoke.mjs "https://$STAGING_DOMAIN"

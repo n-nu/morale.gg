@@ -1,0 +1,19 @@
+{
+  "20261201120000_game_version_foundation": {
+    "risk": "high",
+    "reviewRequired": true,
+    "reasons": [
+      "historically disables the FINAL Audit immutability trigger",
+      "requires explicit compatibility review"
+    ]
+  },
+  "20261201150000_independent_dynamic_stats": {
+    "risk": "high",
+    "reviewRequired": true,
+    "reasons": [
+      "historically disables the FINAL statistics immutability trigger",
+      "is the documented Production migration blocker",
+      "requires data conversion verification"
+    ]
+  }
+}

@@ -1,0 +1,90 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+export function readMigrationNames(migrationsDirectory = "prisma/migrations") {
+  return readdirSync(migrationsDirectory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+export function classifyMigration(migrationName, migrationsDirectory = "prisma/migrations") {
+  const migrationPath = join(migrationsDirectory, migrationName, "migration.sql");
+  let sql = "";
+  try {
+    sql = readFileSync(migrationPath, "utf8");
+  } catch {
+    sql = "";
+  }
+
+  const reasons = [];
+  const lower = sql.toLowerCase();
+  if (/alter\s+table[^\n]*disable\s+trigger|disable\s+trigger/.test(lower)) reasons.push("temporarily disables a trigger");
+  if (/drop\s+(table|column)|\bdrop\s+table\b/.test(lower)) reasons.push("drops schema objects");
+  if (/truncate\s+table|delete\s+from/.test(lower)) reasons.push("deletes or truncates existing data");
+  if (/alter\s+column[^\n]*type|set\s+not\s+null|drop\s+not\s+null/.test(lower)) reasons.push("changes existing column requirements or types");
+  if (/alter\s+table[^\n]*add\s+constraint/.test(lower)) reasons.push("adds a constraint to an existing table");
+  if (/create\s+index\s+on/.test(lower) && !/concurrently/.test(lower)) reasons.push("creates a potentially locking index");
+
+  let policy = { risk: "routine", reviewRequired: false, reasons: [] };
+  try {
+    const policyPath = join(migrationsDirectory, "..", "..", "scripts", "migration-safety.json");
+    const policies = JSON.parse(readFileSync(policyPath, "utf8"));
+    policy = policies[migrationName] ?? policy;
+  } catch {}
+
+  const uniqueReasons = [...new Set([...reasons, ...(policy.reasons ?? [])])];
+  return {
+    name: migrationName,
+    risk: policy.reviewRequired || uniqueReasons.length > 0 ? "high" : "routine",
+    reviewRequired: Boolean(policy.reviewRequired),
+    reasons: uniqueReasons,
+  };
+}
+
+export function verifyDatabaseIdentity(environment, databaseUrl, variables = process.env) {
+  if (!databaseUrl) return { ok: false, reason: "DATABASE_URL is missing" };
+
+  let parsed;
+  try {
+    parsed = new URL(databaseUrl);
+  } catch {
+    return { ok: false, reason: "DATABASE_URL is not a valid URL" };
+  }
+
+  const databaseName = parsed.pathname.replace(/^\/+/, "").split(/[/?]/, 1)[0];
+  if (!databaseName) return { ok: false, reason: "DATABASE_URL has no database name" };
+
+  if (environment === "preview") {
+    return {
+      ok: true,
+      databaseName,
+      host: parsed.hostname,
+    };
+  }
+
+  const prefix = environment === "staging" ? "STAGING" : "PRODUCTION";
+  const required = [
+    "RELEASE_DATABASE_PROJECT_ID",
+    "RELEASE_DATABASE_ENDPOINT_ID",
+    "RELEASE_DATABASE_BRANCH_ID",
+    "RELEASE_DATABASE_NAME",
+  ];
+  const missing = required.filter((name) => !variables[name]);
+  if (missing.length) {
+    return { ok: false, reason: `${prefix} database identity variables are missing: ${missing.join(", ")}` };
+  }
+  if (variables.RELEASE_DATABASE_NAME !== databaseName) {
+    return { ok: false, reason: `${prefix} database name does not match the migration target` };
+  }
+  if (variables.RELEASE_DATABASE_HOST && variables.RELEASE_DATABASE_HOST !== parsed.hostname) {
+    return { ok: false, reason: `${prefix} database host does not match the migration target` };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host.includes(".") || !host.includes("neon")) {
+    return { ok: false, reason: `${prefix} migration target is not a Neon host` };
+  }
+
+  return { ok: true, databaseName, host: parsed.hostname };
+}
