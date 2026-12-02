@@ -19,17 +19,33 @@ import {
   DEFAULT_STATISTICS_WINDOW,
   type StatisticsWindow,
 } from "./windows";
-import { getEffectiveFinalizedAuditObservations } from "@/modules/audits/server/statistics-source";
+import {
+  getEffectiveFinalizedAuditObservations,
+  type EffectiveFinalizedAuditObservation,
+} from "@/modules/audits/server/statistics-source";
 import { getCanonicalEventTimes } from "@/modules/events/server/statistics-source";
 import { getStatisticsWindowRange, isEventTimeInStatisticsWindow } from "./windows";
 import { resolvePublicGameVersion, listPublicGameStatDefinitions } from "@/modules/game-versions/server";
 import { aggregateCanonicalDynamicStats } from "./canonical-rate";
+import { aggregateCanonicalFixedStat } from "./canonical-rate";
+import { deriveRatio } from "./ratios";
 
 export type LeaderboardFilters = {
   eventType?: string;
   unitType?: LeaderboardUnitType | "ALL";
   hideLowSamples?: boolean;
 };
+
+function canonicalMetric(
+  result: ReturnType<typeof aggregateCanonicalFixedStat>,
+): import("./leaderboard-model").LeaderboardMetric {
+  return {
+    kind: "canonical",
+    canonicalRate: result.canonicalRate,
+    qualifyingEventCount: result.qualifyingEventCount,
+    validObservationCount: result.validObservationCount,
+  };
+}
 
 function playerSubject(gamePlayerId: string): LeaderboardRow["subject"] {
   return {
@@ -175,43 +191,128 @@ async function getFilteredLeaderboardObservations(
   };
 }
 
-function mergeAllUnitTypePartitions(partitions: LeaderboardPartition[]): LeaderboardRow[] {
+function mergeAllUnitTypePartitions(
+  partitions: LeaderboardPartition[],
+  board: LeaderboardBoard,
+  source: Awaited<ReturnType<typeof getFilteredLeaderboardObservations>>,
+  filters: LeaderboardFilters,
+  dynamicDefinitions: Array<{ id: string; key: string; label: string; sortOrder: number }>,
+): LeaderboardRow[] {
   const rowsBySubject = new Map<string, LeaderboardRow>();
   for (const partition of partitions) {
     for (const row of partition.rows) {
       const key = row.subject.kind === "player"
         ? `player:${row.subject.gamePlayerId}`
         : `unit:${row.subject.unitId}`;
-      const existing = rowsBySubject.get(key);
-      if (!existing) {
-        rowsBySubject.set(key, row);
-        continue;
-      }
-      const metrics = { ...existing.metrics };
-      for (const [keyName, metric] of Object.entries(row.metrics)) {
-        const previous = metrics[keyName];
-        if (metric.kind === "count" && previous?.kind === "count") {
-          metrics[keyName] = { kind: "count", value: previous.value + metric.value };
-        } else if (metric.kind === "average" && previous?.kind === "average") {
-          metrics[keyName] = { kind: "average", value: (previous.value + metric.value) / 2 };
-        } else if (metric.kind === "canonical" && previous?.kind === "canonical") {
-          const rates = [previous.canonicalRate, metric.canonicalRate].filter(
-            (rate): rate is number => rate !== null,
-          );
-          metrics[keyName] = {
-            kind: "canonical",
-            canonicalRate: rates.length === 0
-              ? null
-              : rates.reduce((sum, rate) => sum + rate, 0) / rates.length,
-            qualifyingEventCount: previous.qualifyingEventCount + metric.qualifyingEventCount,
-            validObservationCount: previous.validObservationCount + metric.validObservationCount,
-          };
-        }
-      }
-      rowsBySubject.set(key, { ...existing, metrics });
+      if (!rowsBySubject.has(key)) rowsBySubject.set(key, row);
     }
   }
-  return [...rowsBySubject.values()];
+  return [...rowsBySubject.entries()].map(([, row]) => {
+    const subject = row.subject;
+    let subjectObservations = source.observations;
+    const metrics = { ...row.metrics };
+
+    if (board === "players" && subject.kind === "player") {
+      subjectObservations = subjectObservations.filter((observation) =>
+        observation.playerResults.some((player) => player.gamePlayerId === subject.gamePlayerId),
+      );
+      const getValues = (key: "kills" | "deaths" | "assists") => (observation: EffectiveFinalizedAuditObservation) =>
+        observation.playerResults
+          .filter((player) => player.gamePlayerId === subject.gamePlayerId)
+          .map((player) => player[key]);
+      metrics.kills = canonicalMetric(aggregateCanonicalFixedStat(subjectObservations, getValues("kills")));
+      metrics.deaths = canonicalMetric(aggregateCanonicalFixedStat(subjectObservations, getValues("deaths")));
+      metrics.assists = canonicalMetric(aggregateCanonicalFixedStat(subjectObservations, getValues("assists")));
+      const eventIds = new Set(subjectObservations.map((observation) => observation.eventId));
+      const playerResults = subjectObservations.flatMap((observation) =>
+        observation.playerResults.filter((player) => player.gamePlayerId === subject.gamePlayerId),
+      );
+      const kills = playerResults.reduce((sum, result) => sum + result.kills, 0);
+      const deaths = playerResults.reduce((sum, result) => sum + result.deaths, 0);
+      const assists = playerResults.reduce((sum, result) => sum + result.assists, 0);
+      metrics.audits = { kind: "count", value: subjectObservations.length };
+      metrics.events = { kind: "count", value: eventIds.size };
+      metrics.kd = { kind: "ratio", ratio: deriveRatio(kills, deaths, "K") };
+      metrics.kad = { kind: "ratio", ratio: deriveRatio(kills + assists, deaths, "K+A") };
+      metrics.killsPerAudit = { kind: "average", value: subjectObservations.length === 0 ? 0 : kills / subjectObservations.length };
+    } else if (board === "commanders" && subject.kind === "player") {
+      subjectObservations = subjectObservations.filter((observation) =>
+        observation.commanderGamePlayerId === subject.gamePlayerId,
+      );
+      const eventIds = new Set(subjectObservations.map((observation) => observation.eventId));
+      const kills = subjectObservations.reduce((sum, observation) =>
+        sum + observation.playerResults.reduce((subtotal, player) => subtotal + player.kills, 0), 0);
+      const deaths = subjectObservations.reduce((sum, observation) =>
+        sum + observation.playerResults.reduce((subtotal, player) => subtotal + player.deaths, 0), 0);
+      metrics.battles = { kind: "count", value: subjectObservations.length };
+      metrics.events = { kind: "count", value: eventIds.size };
+      metrics.kd = { kind: "ratio", ratio: deriveRatio(kills, deaths, "K") };
+      metrics.kills = canonicalMetric(aggregateCanonicalFixedStat(subjectObservations, (observation) =>
+        observation.playerResults.map((player) => player.kills),
+      ));
+      for (const [metricName, getter] of [
+        ["tickets", (observation: EffectiveFinalizedAuditObservation) => observation.unitResults.tickets],
+        ["flagCaptures", (observation: EffectiveFinalizedAuditObservation) => observation.unitResults.flagCaptures],
+        ["flagLosses", (observation: EffectiveFinalizedAuditObservation) => observation.unitResults.flagLosses],
+        ["stars", (observation: EffectiveFinalizedAuditObservation) => observation.unitResults.stars],
+      ] as const) {
+        metrics[metricName] = canonicalMetric(aggregateCanonicalFixedStat(subjectObservations, (observation) => {
+          const value = getter(observation);
+          return value === null ? [] : [value];
+        }));
+      }
+    } else if (board === "units" && subject.kind === "unit") {
+      subjectObservations = subjectObservations.filter((observation) =>
+        observation.representedUnitId === subject.unitId,
+      );
+      const eventIds = new Set(subjectObservations.map((observation) => observation.eventId));
+      const kills = subjectObservations.reduce((sum, observation) =>
+        sum + observation.playerResults.reduce((subtotal, player) => subtotal + player.kills, 0), 0);
+      const deaths = subjectObservations.reduce((sum, observation) =>
+        sum + observation.playerResults.reduce((subtotal, player) => subtotal + player.deaths, 0), 0);
+      metrics.audits = { kind: "count", value: subjectObservations.length };
+      metrics.events = { kind: "count", value: eventIds.size };
+      metrics.kd = { kind: "ratio", ratio: deriveRatio(kills, deaths, "K") };
+      metrics.kills = canonicalMetric(aggregateCanonicalFixedStat(subjectObservations, (observation) =>
+        observation.playerResults.map((player) => player.kills),
+      ));
+      metrics.deaths = canonicalMetric(aggregateCanonicalFixedStat(subjectObservations, (observation) =>
+        observation.playerResults.map((player) => player.deaths),
+      ));
+      for (const [metricName, getter] of [
+        ["tickets", (observation: EffectiveFinalizedAuditObservation) => observation.unitResults.tickets],
+        ["flagCaptures", (observation: EffectiveFinalizedAuditObservation) => observation.unitResults.flagCaptures],
+        ["flagLosses", (observation: EffectiveFinalizedAuditObservation) => observation.unitResults.flagLosses],
+        ["stars", (observation: EffectiveFinalizedAuditObservation) => observation.unitResults.stars],
+      ] as const) {
+        metrics[metricName] = canonicalMetric(aggregateCanonicalFixedStat(subjectObservations, (observation) => {
+          const value = getter(observation);
+          return value === null ? [] : [value];
+        }));
+      }
+    } else if (board === "generals" && subject.kind === "player") {
+      const eligibleAtomicIds = new Set(
+        source.commandGroupDescendants
+          .filter((group) => group.commanderGamePlayerId === subject.gamePlayerId)
+          .flatMap((group) => group.descendantAtomicEventUnitIds),
+      );
+      subjectObservations = subjectObservations.filter((observation) =>
+        eligibleAtomicIds.has(observation.atomicEventUnitId),
+      );
+    }
+
+    for (const stat of aggregateCanonicalDynamicStats(subjectObservations, dynamicDefinitions, {
+      eventType: filters.eventType,
+    })) {
+      metrics[`dynamic:${stat.definitionId}`] = {
+        kind: "canonical",
+        canonicalRate: stat.canonicalRate,
+        qualifyingEventCount: stat.qualifyingEventCount,
+        validObservationCount: stat.validObservationCount,
+      };
+    }
+    return { ...row, metrics };
+  });
 }
 
 /** Public Leaderboard rows for one board and Statistics window. */
@@ -328,6 +429,70 @@ export async function getLeaderboard(
       const metrics = { ...row.metrics };
       const qualifyingEvents = new Set(subjectObservations.map((observation) => observation.eventId));
       metrics.events = { kind: "count", value: qualifyingEvents.size };
+
+      if (board === "players" && subject.kind === "player") {
+        const playerObservations = subjectObservations.filter((observation) =>
+          observation.playerResults.some((player) => player.gamePlayerId === subject.gamePlayerId),
+        );
+        const getPlayerValues = (key: "kills" | "deaths" | "assists") =>
+          (observation: EffectiveFinalizedAuditObservation) =>
+            observation.playerResults
+              .filter((player) => player.gamePlayerId === subject.gamePlayerId)
+              .map((player) => player[key]);
+        metrics.kills = canonicalMetric(aggregateCanonicalFixedStat(playerObservations, getPlayerValues("kills"), {
+          eventType: filters.eventType,
+          unitType: filters.unitType,
+        }));
+        metrics.deaths = canonicalMetric(aggregateCanonicalFixedStat(playerObservations, getPlayerValues("deaths"), {
+          eventType: filters.eventType,
+          unitType: filters.unitType,
+        }));
+        metrics.assists = canonicalMetric(aggregateCanonicalFixedStat(playerObservations, getPlayerValues("assists"), {
+          eventType: filters.eventType,
+          unitType: filters.unitType,
+        }));
+      } else if (board === "commanders" && subject.kind === "player") {
+        const companyObservations = subjectObservations.filter((observation) =>
+          observation.commanderGamePlayerId === subject.gamePlayerId,
+        );
+        metrics.kills = canonicalMetric(aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.playerResults.map((player) => player.kills),
+        ));
+        metrics.tickets = canonicalMetric(aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults.tickets === null ? [] : [observation.unitResults.tickets],
+        ));
+        metrics.flagCaptures = canonicalMetric(aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults.flagCaptures === null ? [] : [observation.unitResults.flagCaptures],
+        ));
+        metrics.flagLosses = canonicalMetric(aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults.flagLosses === null ? [] : [observation.unitResults.flagLosses],
+        ));
+        metrics.stars = canonicalMetric(aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults.stars === null ? [] : [observation.unitResults.stars],
+        ));
+      } else if (board === "units" && subject.kind === "unit") {
+        const unitObservations = subjectObservations.filter((observation) =>
+          observation.representedUnitId === subject.unitId,
+        );
+        metrics.kills = canonicalMetric(aggregateCanonicalFixedStat(unitObservations, (observation) =>
+          observation.playerResults.map((player) => player.kills),
+        ));
+        metrics.deaths = canonicalMetric(aggregateCanonicalFixedStat(unitObservations, (observation) =>
+          observation.playerResults.map((player) => player.deaths),
+        ));
+        metrics.tickets = canonicalMetric(aggregateCanonicalFixedStat(unitObservations, (observation) =>
+          observation.unitResults.tickets === null ? [] : [observation.unitResults.tickets],
+        ));
+        metrics.flagCaptures = canonicalMetric(aggregateCanonicalFixedStat(unitObservations, (observation) =>
+          observation.unitResults.flagCaptures === null ? [] : [observation.unitResults.flagCaptures],
+        ));
+        metrics.flagLosses = canonicalMetric(aggregateCanonicalFixedStat(unitObservations, (observation) =>
+          observation.unitResults.flagLosses === null ? [] : [observation.unitResults.flagLosses],
+        ));
+        metrics.stars = canonicalMetric(aggregateCanonicalFixedStat(unitObservations, (observation) =>
+          observation.unitResults.stars === null ? [] : [observation.unitResults.stars],
+        ));
+      }
       for (const stat of dynamicStats) {
         metrics[`dynamic:${stat.definitionId}`] = {
           kind: "canonical",
@@ -343,7 +508,13 @@ export async function getLeaderboard(
   let filteredPartitions = filteredByScope.map(applyDynamicMetrics);
 
   if (filters.unitType === "ALL") {
-    const merged = mergeAllUnitTypePartitions(filteredPartitions);
+    const merged = mergeAllUnitTypePartitions(
+      filteredPartitions,
+      board,
+      source,
+      filters,
+      dynamicDefinitions,
+    );
     filteredPartitions = [{ unitType: null, rows: merged }];
   }
 

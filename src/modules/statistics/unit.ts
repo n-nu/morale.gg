@@ -2,11 +2,14 @@ import "server-only";
 
 import type { AuditUnitType } from "@prisma/client";
 
-import { getEffectiveFinalizedAuditObservations } from "@/modules/audits/server/statistics-source";
+import {
+  getEffectiveFinalizedAuditObservations,
+  type EffectiveFinalizedAuditObservation,
+} from "@/modules/audits/server/statistics-source";
 import { getCanonicalEventTimes } from "@/modules/events/server/statistics-source";
 import { prisma } from "@/lib/prisma";
 import { getSubtreeUnitIds } from "@/modules/units/server/statistics-source";
-import { resolvePublicGameVersion } from "@/modules/game-versions/server";
+import { resolvePublicGameVersion, listPublicGameStatDefinitions } from "@/modules/game-versions/server";
 
 import { deriveRatio, type RatioMetric } from "./ratios";
 import {
@@ -15,6 +18,8 @@ import {
   isEventTimeInStatisticsWindow,
   type StatisticsWindow,
 } from "./windows";
+import { aggregateCanonicalFixedStat } from "./canonical-rate";
+import { aggregateCanonicalDynamicStats } from "./canonical-rate";
 
 export type UnitPerformanceTotals = {
   kills: number;
@@ -34,6 +39,7 @@ export type UnitPerformanceByType = {
   totals: Omit<UnitPerformanceTotals, "playerCount">;
   averagePerAudit: Omit<UnitPerformanceTotals, "playerCount">;
   killDeathRatio: RatioMetric;
+  canonicalStats?: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }>;
 };
 
 export type DirectUnitPerformance = {
@@ -67,6 +73,7 @@ export type AverageUnitPerformance = {
     unitType: AuditUnitType;
     qualifyingUnits: number;
     averagePerQualifyingUnit: Omit<UnitPerformanceTotals, "playerCount">;
+    canonicalStats?: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }>;
   }>;
 };
 
@@ -77,6 +84,37 @@ type RawObservation = {
   playerResults: Array<{ kills: number; deaths: number; assists: number }>;
   unitResults: { tickets: number | null; flagCaptures: number | null; flagLosses: number | null; stars: number | null };
 };
+
+function attachUnitCanonicalStats(
+  unitTypes: UnitPerformanceByType[],
+  observations: readonly EffectiveFinalizedAuditObservation[],
+  definitions: readonly { id: string; key: string; label: string; sortOrder: number }[] = [],
+): UnitPerformanceByType[] {
+  return unitTypes.map((entry) => {
+    const eligible = observations.filter((observation) => observation.unitType === entry.unitType);
+    const canonicalStats: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }> = {
+      kills: aggregateCanonicalFixedStat(eligible, (observation) =>
+        (observation.playerResults ?? []).map((result) => result.kills)),
+      deaths: aggregateCanonicalFixedStat(eligible, (observation) =>
+        (observation.playerResults ?? []).map((result) => result.deaths)),
+      tickets: aggregateCanonicalFixedStat(eligible, (observation) =>
+        observation.unitResults?.tickets == null ? [] : [observation.unitResults.tickets]),
+      flagCaptures: aggregateCanonicalFixedStat(eligible, (observation) =>
+        observation.unitResults?.flagCaptures == null ? [] : [observation.unitResults.flagCaptures]),
+      flagLosses: aggregateCanonicalFixedStat(eligible, (observation) =>
+        observation.unitResults?.flagLosses == null ? [] : [observation.unitResults.flagLosses]),
+      stars: aggregateCanonicalFixedStat(eligible, (observation) =>
+        observation.unitResults?.stars == null ? [] : [observation.unitResults.stars]),
+    };
+    for (const stat of aggregateCanonicalDynamicStats(eligible, definitions)) {
+      canonicalStats[`dynamic:${stat.definitionId}`] = stat;
+    }
+    return {
+      ...entry,
+      canonicalStats,
+    };
+  });
+}
 
 function emptyTotals(): UnitPerformanceTotals {
   return {
@@ -164,6 +202,8 @@ export async function getDirectUnitPerformance(
     && (!filters.unitType || filters.unitType === "ALL" || observation.unitType === filters.unitType),
   );
   let performance = toPerformanceByType(summarizeByType(directObservations));
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
+  performance = attachUnitCanonicalStats(performance, directObservations, definitions);
   if (filters.hideLowSamples === true) {
     performance = performance.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
   }
@@ -196,6 +236,7 @@ export async function getDirectUnitPerformanceForAllUnits(
   }
 
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
   const byUnit = new Map<string, { unitName: string; observations: RawObservation[] }>();
   for (const observation of source.observations) {
     const entry = byUnit.get(observation.representedUnitId) ?? { unitName: "", observations: [] };
@@ -217,6 +258,10 @@ export async function getDirectUnitPerformanceForAllUnits(
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([unitId, entry]) => {
         let unitTypes = toPerformanceByType(summarizeByType(entry.observations));
+        const effectiveObservations = source.observations.filter((observation) =>
+          observation.representedUnitId === unitId,
+        );
+        unitTypes = attachUnitCanonicalStats(unitTypes, effectiveObservations, definitions);
         if (filters.hideLowSamples === true) {
           unitTypes = unitTypes.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
         }
@@ -247,12 +292,14 @@ export async function getOrganizationalUnitPerformance(
 
   const subtree = new Set(await getSubtreeUnitIds(unitId, db));
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
   const organizationalObservations = source.observations.filter((observation) =>
     subtree.has(observation.representedUnitId)
     && (!filters.eventType || observation.eventType === filters.eventType)
     && (!filters.unitType || filters.unitType === "ALL" || observation.unitType === filters.unitType),
   );
   let organizationalTypes = toPerformanceByType(summarizeByType(organizationalObservations));
+  organizationalTypes = attachUnitCanonicalStats(organizationalTypes, organizationalObservations, definitions);
   if (filters.hideLowSamples === true) {
     organizationalTypes = organizationalTypes.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
   }
@@ -284,6 +331,7 @@ export async function getAverageUnitPerformance(
 
   const subtree = new Set(await getSubtreeUnitIds(unitId, db));
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
   const qualifyingByType = new Map<AuditUnitType, Map<string, UnitPerformanceTotals>>();
 
   for (const observation of source.observations) {
@@ -313,6 +361,20 @@ export async function getAverageUnitPerformance(
       return sum;
     }, emptyTotals());
 
+    const eligibleObservations = source.observations.filter((observation) =>
+      subtree.has(observation.representedUnitId)
+      && observation.unitType === unitType
+      && (!filters.eventType || observation.eventType === filters.eventType),
+    );
+    const canonicalStats: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }> = {
+      kills: aggregateCanonicalFixedStat(eligibleObservations, (observation) =>
+        (observation.playerResults ?? []).map((player) => player.kills)),
+      tickets: aggregateCanonicalFixedStat(eligibleObservations, (observation) =>
+        observation.unitResults?.tickets == null ? [] : [observation.unitResults.tickets]),
+    };
+    for (const stat of aggregateCanonicalDynamicStats(eligibleObservations, definitions)) {
+      canonicalStats[`dynamic:${stat.definitionId}`] = stat;
+    }
     return {
       unitType,
       qualifyingUnits,
@@ -325,6 +387,7 @@ export async function getAverageUnitPerformance(
         flagLosses: totals.flagLosses / qualifyingUnits,
         stars: totals.stars / qualifyingUnits,
       },
+      canonicalStats,
     };
   });
 

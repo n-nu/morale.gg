@@ -2,6 +2,15 @@
 
 ## 2026-12-01 (game update versioning)
 
+- Change: Completed fixed and dynamic canonical reader integration, corrected
+  All Unit Types to reconstruct underlying observations, and added canonical
+  percentile infrastructure and 15-Event eligibility consistency.
+- Reason: Resolve remaining PR #53 statistical inconsistencies and ensure fixed
+  cumulative values no longer compete using raw pooled totals.
+- Invariants: Equal-weight Event rates, average Company output within Events,
+  raw Audits remain unchanged, and the standardized slider is presentation-only.
+- Records: BCR-20261201-015 and ADR-20261201-012.
+
 - Change: Completed canonical statistical integration, dynamic Leaderboard
   aggregation, Event/Unit filtering, 15-Event eligibility, and client-side
   standardized-duration presentation. Routs meanings are now documented:

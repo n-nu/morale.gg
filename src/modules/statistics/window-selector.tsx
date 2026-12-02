@@ -132,22 +132,24 @@ export function LowSampleToggle({
 }: {
   hideLowSamples?: boolean;
 }) {
-  const router = useRouter();
   const pathname = usePathname() || "/";
   const searchParams = useSearchParams();
+  const [checked, setChecked] = useState(hideLowSamples);
 
   const applyLowSamplePolicy = (checked: boolean) => {
+    setChecked(checked);
     const next = new URLSearchParams(searchParams.toString());
     if (checked) next.delete("low");
     else next.set("low", "show");
-    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+    window.history.replaceState(null, "", `${pathname}?${next.toString()}`);
+    window.dispatchEvent(new CustomEvent("morale-low-samples", { detail: checked }));
   };
 
   return (
     <label className="flex min-h-10 items-center gap-2 text-sm font-semibold text-foreground">
       <input
         type="checkbox"
-        checked={hideLowSamples}
+        checked={checked}
         onChange={(event) => applyLowSamplePolicy(event.target.checked)}
         className="accent-gold"
       />

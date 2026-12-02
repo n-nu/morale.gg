@@ -6,6 +6,7 @@ import {
   getStandardizedDisplayValue,
   getValidBattleDurationMinutes,
   aggregateCanonicalDynamicStats,
+  getCanonicalPercentile,
 } from "./canonical-rate";
 
 test("uses equal Event weighting instead of total observations over total duration", () => {
@@ -70,4 +71,10 @@ test("aggregates dynamic observations independently with Event weighting and Uni
   const regular = aggregateCanonicalDynamicStats(observations, definitions, { unitType: "REGULAR" });
   assert.equal(regular[0].canonicalRate, 3.5);
   assert.equal(regular[0].validObservationCount, 2);
+});
+
+test("canonical percentile populations exclude invalid and missing rates", () => {
+  assert.equal(getCanonicalPercentile(4, [2, 4, 6]), 2 / 3);
+  assert.equal(getCanonicalPercentile(4, [Number.NaN, 2, 6]), 1 / 2);
+  assert.equal(getCanonicalPercentile(4, []), null);
 });

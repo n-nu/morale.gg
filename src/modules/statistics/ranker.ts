@@ -16,6 +16,7 @@ import {
   isEventTimeInStatisticsWindow,
   type StatisticsWindow,
 } from "./windows";
+import { aggregateCanonicalFixedStat } from "./canonical-rate";
 
 export type RankerUnitTypeStatistics = {
   unitType: AuditUnitType;
@@ -24,6 +25,7 @@ export type RankerUnitTypeStatistics = {
   killDeathRatio: RatioMetric;
   killAssistDeathRatio: RatioMetric;
   auditAppearances: number;
+  canonicalStats?: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }>;
 };
 
 export type RankerPlayerStatistics = {
@@ -160,11 +162,48 @@ export async function getRankerStatistics(
     if (filters.hideLowSamples !== false) {
       players = players.filter((player) => player.distinctEvents >= 15);
     }
+    for (const player of players) {
+      for (const stats of player.unitTypes) {
+        const observations = source.observations.filter((observation) =>
+          observation.unitType === stats.unitType
+          && observation.playerResults.some((result) => result.gamePlayerId === player.gamePlayerId),
+        );
+        stats.canonicalStats = {
+          kills: aggregateCanonicalFixedStat(observations, (observation) =>
+            (observation.playerResults ?? [])
+              .filter((result) => result.gamePlayerId === player.gamePlayerId)
+              .map((result) => result.kills)),
+          deaths: aggregateCanonicalFixedStat(observations, (observation) =>
+            (observation.playerResults ?? [])
+              .filter((result) => result.gamePlayerId === player.gamePlayerId)
+              .map((result) => result.deaths)),
+        };
+      }
+    }
     return { window, players };
   }
 
+  const players = buildRankerPlayerStatistics(source.rankerAggregates);
+  for (const player of players) {
+    for (const stats of player.unitTypes) {
+      const observations = source.observations.filter((observation) =>
+        observation.unitType === stats.unitType
+        && observation.playerResults.some((result) => result.gamePlayerId === player.gamePlayerId),
+      );
+      stats.canonicalStats = {
+        kills: aggregateCanonicalFixedStat(observations, (observation) =>
+          (observation.playerResults ?? [])
+            .filter((result) => result.gamePlayerId === player.gamePlayerId)
+            .map((result) => result.kills)),
+        deaths: aggregateCanonicalFixedStat(observations, (observation) =>
+          (observation.playerResults ?? [])
+            .filter((result) => result.gamePlayerId === player.gamePlayerId)
+            .map((result) => result.deaths)),
+      };
+    }
+  }
   return {
     window,
-    players: buildRankerPlayerStatistics(source.rankerAggregates),
+    players,
   };
 }

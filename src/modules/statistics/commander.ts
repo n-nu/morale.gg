@@ -16,6 +16,7 @@ import {
   isEventTimeInStatisticsWindow,
   type StatisticsWindow,
 } from "./windows";
+import { aggregateCanonicalFixedStat } from "./canonical-rate";
 
 type RawTotals = {
   kills: number;
@@ -36,6 +37,7 @@ export type CommanderUnitStatistics = {
   killDeathRatio: RatioMetric;
   averagesPerBattle: RawTotals;
   averageKillDeathRatio: RatioMetric;
+  canonicalStats?: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }>;
 };
 
 export type CommanderPlayerStatistics = {
@@ -131,6 +133,26 @@ export async function getCommanderStatistics(
     return true;
   });
   let players = buildCommanderPlayerStatistics(observations);
+  for (const player of players) {
+    for (const stats of player.unitTypes) {
+      const companyObservations = observations.filter((observation) =>
+        observation.commanderGamePlayerId === player.gamePlayerId
+        && observation.unitType === stats.unitType,
+      );
+      stats.canonicalStats = {
+        kills: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          (observation.playerResults ?? []).map((result) => result.kills)),
+        tickets: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.tickets == null ? [] : [observation.unitResults.tickets]),
+        flagCaptures: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.flagCaptures == null ? [] : [observation.unitResults.flagCaptures]),
+        flagLosses: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.flagLosses == null ? [] : [observation.unitResults.flagLosses]),
+        stars: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.stars == null ? [] : [observation.unitResults.stars]),
+      };
+    }
+  }
   if (filters.hideLowSamples === true) {
     players = players.map((player) => ({
       ...player,

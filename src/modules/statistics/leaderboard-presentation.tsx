@@ -252,6 +252,7 @@ function RankingGuide({ query }: { query: LeaderboardQuery }) {
 
 export function LeaderboardView({ query, data }: { query: LeaderboardQuery; data: LeaderboardData }) {
   const [standardizedMinutes, setStandardizedMinutes] = useState(query.standardizedMinutes ?? 1);
+  const [hideLowSamples, setHideLowSamples] = useState(query.hideLowSamples !== false);
   useEffect(() => {
     const handler = (event: Event) => {
       const custom = event as CustomEvent<number>;
@@ -259,6 +260,14 @@ export function LeaderboardView({ query, data }: { query: LeaderboardQuery; data
     };
     window.addEventListener("morale-standardized-duration", handler);
     return () => window.removeEventListener("morale-standardized-duration", handler);
+  }, []);
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const custom = event as CustomEvent<boolean>;
+      setHideLowSamples(custom.detail);
+    };
+    window.addEventListener("morale-low-samples", handler);
+    return () => window.removeEventListener("morale-low-samples", handler);
   }, []);
   const definition = LEADERBOARD_BOARD_DEFINITIONS[query.board];
   const partition = definition.partitioned
@@ -268,7 +277,7 @@ export function LeaderboardView({ query, data }: { query: LeaderboardQuery; data
     : data.partitions[0];
   const eligibleRows = filterLeaderboardRowsByEventThreshold(
     partition?.rows ?? [],
-    query.hideLowSamples !== false,
+    hideLowSamples,
     15,
   );
   const rows = rankLeaderboardRows(eligibleRows, query.sort, query.dir);

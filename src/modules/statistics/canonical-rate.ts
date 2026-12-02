@@ -54,6 +54,16 @@ export function getStandardizedDisplayValue(
   return canonicalRate * standardizedMinutes;
 }
 
+export function getCanonicalPercentile(
+  canonicalRate: number,
+  comparisonPopulation: readonly number[],
+): number | null {
+  const valid = comparisonPopulation.filter((value) => Number.isFinite(value));
+  if (valid.length === 0) return null;
+  const atOrBelow = valid.filter((value) => value <= canonicalRate).length;
+  return atOrBelow / valid.length;
+}
+
 export type CanonicalDynamicStat = {
   definitionId: string;
   key: string;
@@ -135,4 +145,71 @@ export function aggregateCanonicalDynamicStats(
           .reduce((sum, event) => sum + event.companyObservations.length, 0),
       };
     });
+}
+
+export type CanonicalFixedStat = {
+  canonicalRate: number | null;
+  qualifyingEventCount: number;
+  validObservationCount: number;
+};
+
+export type CanonicalFixedObservation = {
+  eventId: string;
+  eventDurationMinutes: number | null | undefined;
+  eventType?: string;
+  unitType?: string | null;
+  playerResults?: readonly {
+    gamePlayerId: string;
+    kills: number;
+    deaths: number;
+    assists: number;
+  }[];
+  unitResults?: {
+    tickets: number | null;
+    flagCaptures: number | null;
+    flagLosses: number | null;
+    stars: number | null;
+  };
+};
+
+export function aggregateCanonicalFixedStat<T extends CanonicalFixedObservation>(
+  observations: readonly T[],
+  getValues: (observation: T) => readonly number[],
+  filters: {
+    eventType?: string;
+    unitType?: string | "ALL";
+  } = {},
+): CanonicalFixedStat {
+  const byEvent = new Map<string, CanonicalEventRateInput>();
+  for (const observation of observations) {
+    if (filters.eventType && observation.eventType !== filters.eventType) continue;
+    if (filters.unitType && filters.unitType !== "ALL" && observation.unitType !== filters.unitType) continue;
+    const duration = getValidBattleDurationMinutes(observation.eventDurationMinutes);
+    if (duration === null) continue;
+    const values = getValues(observation).filter((value) => Number.isFinite(value));
+    if (values.length === 0) continue;
+    const entry = byEvent.get(observation.eventId) ?? {
+      durationMinutes: duration,
+      companyObservations: [],
+    };
+    entry.companyObservations = [...entry.companyObservations, ...values];
+    byEvent.set(observation.eventId, entry);
+  }
+
+  const eventRates: number[] = [];
+  let validObservationCount = 0;
+  for (const event of byEvent.values()) {
+    validObservationCount += event.companyObservations.length;
+    const average = getEventCompanyAverage(event.companyObservations);
+    if (average === null) continue;
+    eventRates.push(average / (event.durationMinutes ?? 0));
+  }
+
+  return {
+    canonicalRate: eventRates.length === 0
+      ? null
+      : eventRates.reduce((sum, rate) => sum + rate, 0) / eventRates.length,
+    qualifyingEventCount: eventRates.length,
+    validObservationCount,
+  };
 }
