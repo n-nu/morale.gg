@@ -5,13 +5,14 @@
 - Pull requests to `staging` and `main` run migration immutability, clean database
   migration, schema consistency, quality, test, and build checks.
 - A push to `staging` runs a single non-cancelling staging release workflow.
-- Production uses a manually dispatched workflow and GitHub `production`
-  environment approval.
-- Both hosted workflows verify an exact release commit, database identity,
-  Prisma migration status, migration safety, post-migration integrity triggers,
-  and application smoke routes.
-- Vercel activation occurs after migration verification. It uses a prebuilt
-  deployment from the exact checked-out commit.
+- Production is manually dispatched and requires
+  `PRODUCTION_RELEASE_ENABLED=true`; its GitHub environment and required
+  reviewers are not currently configured, so it remains disabled.
+- Hosted workflows verify the release commit, database identity, Prisma
+  migration status, migration safety, and post-migration integrity triggers.
+- Staging smoke-tests the prebuilt deployment before alias activation.
+  Production still needs pre-activation smoke and approval controls before it
+  can ever be enabled.
 - Production is not automatically promoted from Staging.
 
 This implementation prepares hosted automation but does not activate hosted
@@ -30,7 +31,9 @@ migrations. It must not be used as authorization to merge, migrate, or deploy.
 - Production dispatch requires a full SHA, `PRODUCTION_RELEASE_ENABLED=true`,
   and equality with the protected `origin/main` tip.
 - Staging and Production workflows use non-cancelling environment concurrency
-  groups. They also require explicit GitHub environment approval/secrets.
+  groups. Staging currently has no environment secrets or deployment
+  restrictions; Production has no environment. Configure these before any
+  hosted activation.
 
 ## PostgreSQL major-version verification
 
