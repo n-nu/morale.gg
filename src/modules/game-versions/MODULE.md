@@ -26,8 +26,9 @@ Dynamic values are not backfilled or synchronized with those fields. Tickets
 are independent of dynamic definitions. Each definition owns one primitive
 integer observation; `displayGroup` is presentation-only. There are no scoring
 formulas or value separators. Formation Scoring composite observations were
-split into stable independent keys during migration. Routs and Overrun meanings
-remain unresolved. Final Audit values are immutable, and composite foreign keys
+split into stable independent keys during migration. Enemies Routed represents
+others routed and Times Routed represents self routed; Overrun meanings remain
+unresolved. Final Audit values are immutable, and composite foreign keys
 prevent using a definition from another version.
 
 Boundary: BCR-20261201-015; decision: ADR-20261201-012.

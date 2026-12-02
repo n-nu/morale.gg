@@ -144,6 +144,7 @@ export async function getDirectUnitPerformance(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<DirectUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, unitTypes: [] };
@@ -157,11 +158,19 @@ export async function getDirectUnitPerformance(
   }
 
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
-  const directObservations = source.observations.filter((observation) => observation.representedUnitId === unitId);
+  const directObservations = source.observations.filter((observation) =>
+    observation.representedUnitId === unitId
+    && (!filters.eventType || observation.eventType === filters.eventType)
+    && (!filters.unitType || filters.unitType === "ALL" || observation.unitType === filters.unitType),
+  );
+  let performance = toPerformanceByType(summarizeByType(directObservations));
+  if (filters.hideLowSamples === true) {
+    performance = performance.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
+  }
   return {
     window,
     unitId,
-    unitTypes: toPerformanceByType(summarizeByType(directObservations)),
+    unitTypes: performance,
   };
 }
 
@@ -173,6 +182,7 @@ export async function getDirectUnitPerformanceForAllUnits(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<DirectUnitPerformanceByUnit> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, units: [] };
@@ -192,7 +202,12 @@ export async function getDirectUnitPerformanceForAllUnits(
     if (entry.unitName === "" && observation.representedUnitName.trim() !== "") {
       entry.unitName = observation.representedUnitName.trim();
     }
-    entry.observations.push(observation);
+    if (
+      (!filters.eventType || observation.eventType === filters.eventType)
+      && (!filters.unitType || filters.unitType === "ALL" || observation.unitType === filters.unitType)
+    ) {
+      entry.observations.push(observation);
+    }
     byUnit.set(observation.representedUnitId, entry);
   }
 
@@ -200,11 +215,14 @@ export async function getDirectUnitPerformanceForAllUnits(
     window,
     units: [...byUnit.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([unitId, entry]) => ({
-        unitId,
-        unitName: entry.unitName,
-        unitTypes: toPerformanceByType(summarizeByType(entry.observations)),
-      })),
+      .map(([unitId, entry]) => {
+        let unitTypes = toPerformanceByType(summarizeByType(entry.observations));
+        if (filters.hideLowSamples === true) {
+          unitTypes = unitTypes.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
+        }
+        return { unitId, unitName: entry.unitName, unitTypes };
+      })
+      .filter((entry) => entry.unitTypes.length > 0),
   };
 }
 
@@ -214,6 +232,7 @@ export async function getOrganizationalUnitPerformance(
   now: Date = new Date(),
   db = prisma,
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<OrganizationalUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, unitTypes: [] };
@@ -228,11 +247,19 @@ export async function getOrganizationalUnitPerformance(
 
   const subtree = new Set(await getSubtreeUnitIds(unitId, db));
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
-  const organizationalObservations = source.observations.filter((observation) => subtree.has(observation.representedUnitId));
+  const organizationalObservations = source.observations.filter((observation) =>
+    subtree.has(observation.representedUnitId)
+    && (!filters.eventType || observation.eventType === filters.eventType)
+    && (!filters.unitType || filters.unitType === "ALL" || observation.unitType === filters.unitType),
+  );
+  let organizationalTypes = toPerformanceByType(summarizeByType(organizationalObservations));
+  if (filters.hideLowSamples === true) {
+    organizationalTypes = organizationalTypes.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
+  }
   return {
     window,
     unitId,
-    unitTypes: toPerformanceByType(summarizeByType(organizationalObservations)),
+    unitTypes: organizationalTypes,
   };
 }
 
@@ -242,6 +269,7 @@ export async function getAverageUnitPerformance(
   now: Date = new Date(),
   db = prisma,
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<AverageUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, qualifyingUnitCount: 0, unitTypes: [] };
@@ -259,7 +287,12 @@ export async function getAverageUnitPerformance(
   const qualifyingByType = new Map<AuditUnitType, Map<string, UnitPerformanceTotals>>();
 
   for (const observation of source.observations) {
-    if (!subtree.has(observation.representedUnitId) || observation.unitType === null) continue;
+    if (
+      !subtree.has(observation.representedUnitId)
+      || observation.unitType === null
+      || (filters.eventType && observation.eventType !== filters.eventType)
+      || (filters.unitType && filters.unitType !== "ALL" && observation.unitType !== filters.unitType)
+    ) continue;
     const perUnit = qualifyingByType.get(observation.unitType) ?? new Map<string, UnitPerformanceTotals>();
     const aggregate = perUnit.get(observation.representedUnitId) ?? emptyTotals();
     addObservationToTotals(aggregate, observation);

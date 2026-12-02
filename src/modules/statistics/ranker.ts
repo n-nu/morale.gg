@@ -76,10 +76,69 @@ export function buildRankerPlayerStatistics(
     }));
 }
 
+export function buildRankerPlayerStatisticsFromObservations(
+  observations: readonly import("@/modules/audits/server/statistics-source").EffectiveFinalizedAuditObservation[],
+  eventType?: string,
+  unitType?: AuditUnitType | "ALL",
+): RankerPlayerStatistics[] {
+  const players = new Map<string, Map<AuditUnitType, {
+    kills: number;
+    deaths: number;
+    assists: number;
+    auditAppearances: number;
+    eventIds: Set<string>;
+  }>>();
+  for (const observation of observations) {
+    if (eventType && observation.eventType !== eventType) continue;
+    if (unitType && unitType !== "ALL" && observation.unitType !== unitType) continue;
+    if (observation.unitType === null) continue;
+    for (const playerResult of observation.playerResults) {
+      const byType = players.get(playerResult.gamePlayerId) ?? new Map();
+      const aggregate = byType.get(observation.unitType) ?? {
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        auditAppearances: 0,
+        eventIds: new Set<string>(),
+      };
+      aggregate.kills += playerResult.kills;
+      aggregate.deaths += playerResult.deaths;
+      aggregate.assists += playerResult.assists;
+      aggregate.auditAppearances += 1;
+      aggregate.eventIds.add(observation.eventId);
+      byType.set(observation.unitType, aggregate);
+      players.set(playerResult.gamePlayerId, byType);
+    }
+  }
+  return [...players.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([gamePlayerId, byType]) => {
+    const distinctEvents = new Set<string>();
+    for (const aggregate of byType.values()) {
+      for (const eventId of aggregate.eventIds) distinctEvents.add(eventId);
+    }
+    return {
+      gamePlayerId,
+      distinctEvents: distinctEvents.size,
+      unitTypes: [...byType.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([unitTypeValue, aggregate]) => ({
+        unitType: unitTypeValue,
+        totals: { kills: aggregate.kills, deaths: aggregate.deaths, assists: aggregate.assists },
+        averagesPerAuditAppearance: {
+          kills: aggregate.kills / aggregate.auditAppearances,
+          deaths: aggregate.deaths / aggregate.auditAppearances,
+          assists: aggregate.assists / aggregate.auditAppearances,
+        },
+        killDeathRatio: deriveRatio(aggregate.kills, aggregate.deaths, "K"),
+        killAssistDeathRatio: deriveRatio(aggregate.kills + aggregate.assists, aggregate.deaths, "K+A"),
+        auditAppearances: aggregate.auditAppearances,
+      })),
+    };
+  });
+}
+
 export async function getRankerStatistics(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<RankerStatistics> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, players: [] };
@@ -92,6 +151,17 @@ export async function getRankerStatistics(
     .filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range))
     .map(({ eventId }) => eventId);
   const source = await getEffectiveFinalizedAuditObservations(selectedEventIds, version?.id);
+  if (filters.eventType || filters.unitType) {
+    let players = buildRankerPlayerStatisticsFromObservations(
+      source.observations,
+      filters.eventType,
+      filters.unitType,
+    );
+    if (filters.hideLowSamples !== false) {
+      players = players.filter((player) => player.distinctEvents >= 15);
+    }
+    return { window, players };
+  }
 
   return {
     window,

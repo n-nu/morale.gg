@@ -14,6 +14,7 @@ import {
   type LeaderboardMetric,
   type LeaderboardPartition,
   type LeaderboardRow,
+  filterLeaderboardRowsByEventThreshold,
 } from "./leaderboard-model";
 import { deriveRatio } from "./ratios";
 
@@ -129,6 +130,29 @@ test("rows missing the sort metric rank last", () => {
   const rows = [playerRow("none", "None", {}), playerRow("some", "Some", { kills: { kind: "count", value: 0 } })];
   const last = rankLeaderboardRows(rows, "kills", "desc")[1];
   assert.equal(last.subject.kind === "player" && last.subject.gamePlayerId, "none");
+});
+
+test("Leaderboard query supports Event Type, All Unit Types, low-sample policy, and dynamic sorting", () => {
+  const query = parseLeaderboardQuery({
+    board: "units",
+    eventType: "Grand Battle",
+    type: "all",
+    low: "hide",
+    sort: "dynamic:formation-flags-captured",
+  });
+  assert.equal(query.eventType, "Grand Battle");
+  assert.equal(query.unitType, "ALL");
+  assert.equal(query.hideLowSamples, true);
+  assert.equal(query.sort, "dynamic:formation-flags-captured");
+});
+
+test("low-sample eligibility uses 14/15 qualifying Event boundaries", () => {
+  const low = playerRow("low", "Low", { events: { kind: "count", value: 14 } });
+  const eligible = playerRow("eligible", "Eligible", { events: { kind: "count", value: 15 } });
+  assert.deepEqual(filterLeaderboardRowsByEventThreshold([low, eligible], true).map((row) =>
+    subjectName(row.subject),
+  ), ["@Eligible"]);
+  assert.equal(filterLeaderboardRowsByEventThreshold([low, eligible], false).length, 2);
 });
 
 test("display formatting rounds finite values and preserves the approved zero-denominator form", () => {

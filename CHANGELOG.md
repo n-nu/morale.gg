@@ -2,6 +2,17 @@
 
 ## 2026-12-01 (game update versioning)
 
+- Change: Completed canonical statistical integration, dynamic Leaderboard
+  aggregation, Event/Unit filtering, 15-Event eligibility, and client-side
+  standardized-duration presentation. Routs meanings are now documented:
+  Enemies Routed represents others routed and Times Routed represents self
+  routed.
+- Reason: Finish end-to-end version-aware performance aggregation without
+  changing raw Audits or introducing combined command output.
+- Invariants: Equal-weight Event rates, average Company output per Event,
+  missing observations remain missing, and the slider does not alter rankings.
+- Records: BCR-20261201-015 and ADR-20261201-012.
+
 - Change: Refined dynamic scoreboard statistics into independent numeric
   observations, added canonical equal-weight per-Event per-minute rate helpers,
   enforced all active Audit observations at finalization, and added

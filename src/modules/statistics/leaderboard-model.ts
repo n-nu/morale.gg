@@ -16,6 +16,7 @@ export type LeaderboardBoard = (typeof LEADERBOARD_BOARDS)[number];
 
 export const LEADERBOARD_UNIT_TYPES = ["REGULAR", "RIFLES", "CAVALRY", "ARTILLERY"] as const;
 export type LeaderboardUnitType = (typeof LEADERBOARD_UNIT_TYPES)[number];
+export type LeaderboardUnitTypeFilter = LeaderboardUnitType | "ALL";
 
 export const LEADERBOARD_UNIT_TYPE_LABELS: Record<LeaderboardUnitType, string> = {
   REGULAR: "Regular",
@@ -42,6 +43,7 @@ export const STATISTICS_WINDOW_SCOPES: Record<StatisticsWindow, string> = {
 export type LeaderboardMetric =
   | { kind: "count"; value: number }
   | { kind: "average"; value: number }
+  | { kind: "canonical"; canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }
   | { kind: "ratio"; ratio: RatioMetric };
 
 export type LeaderboardSubject =
@@ -70,6 +72,7 @@ export type LeaderboardData = {
   window: StatisticsWindow;
   board: LeaderboardBoard;
   partitions: LeaderboardPartition[];
+  dynamicDefinitions?: Array<{ id: string; key: string; label: string; sortOrder: number }>;
 };
 
 export type LeaderboardColumn = {
@@ -172,7 +175,7 @@ export type LeaderboardQuery = {
   gameVersionId?: string | null;
   board: LeaderboardBoard;
   /** Explicitly requested branch, or `null` to pick the first branch with results. */
-  unitType: LeaderboardUnitType | null;
+  unitType: LeaderboardUnitTypeFilter | null;
   sort: string;
   dir: SortDirection;
   standardizedMinutes?: number;
@@ -195,14 +198,19 @@ export function parseLeaderboardQuery(
   const definition = LEADERBOARD_BOARD_DEFINITIONS[board];
 
   const rawType = firstValue(params.type)?.trim().toUpperCase();
+  const rawUnitType = rawType === "all" ? "ALL" : rawType;
   const unitType = definition.partitioned
-    ? LEADERBOARD_UNIT_TYPES.find((candidate) => candidate === rawType) ?? null
+    ? rawUnitType === "ALL"
+      ? "ALL"
+      : LEADERBOARD_UNIT_TYPES.find((candidate) => candidate === rawType) ?? null
     : null;
 
   const rawSort = firstValue(params.sort)?.trim();
   const sort = definition.columns.some((column) => column.key === rawSort)
     ? (rawSort as string)
-    : definition.defaultSort;
+    : rawSort && /^dynamic:[A-Za-z0-9_-]+$/u.test(rawSort) && board !== "players"
+      ? rawSort
+      : definition.defaultSort;
 
   const dir: SortDirection = firstValue(params.dir)?.trim().toLowerCase() === "asc" ? "asc" : "desc";
   const gameVersionId = firstValue(params.version)?.trim();
@@ -213,7 +221,14 @@ export function parseLeaderboardQuery(
   const rawHideLowSamples = firstValue(params.low)?.trim().toLowerCase();
   const hideLowSamples = rawHideLowSamples === "show" ? false : rawHideLowSamples === "hide" ? true : undefined;
   const eventType = firstValue(params.eventType)?.trim() || undefined;
-  const base = { window, ...(gameVersionId ? { gameVersionId } : {}), board, unitType, sort, dir };
+  const base: LeaderboardQuery = {
+    window,
+    ...(gameVersionId ? { gameVersionId } : {}),
+    board,
+    unitType: unitType as LeaderboardUnitTypeFilter | null,
+    sort,
+    dir,
+  };
   return {
     ...base,
     ...(standardizedMinutes !== undefined ? { standardizedMinutes } : {}),
@@ -224,9 +239,10 @@ export function parseLeaderboardQuery(
 
 /** The branch to show: the requested one, else the first branch with results. */
 export function resolveLeaderboardUnitType(
-  requested: LeaderboardUnitType | null,
+  requested: LeaderboardUnitTypeFilter | null,
   partitions: LeaderboardPartition[],
-): LeaderboardUnitType {
+): LeaderboardUnitTypeFilter {
+  if (requested === "ALL") return "ALL";
   if (requested !== null) return requested;
   const firstWithRows = LEADERBOARD_UNIT_TYPES.find((unitType) =>
     partitions.some((partition) => partition.unitType === unitType && partition.rows.length > 0),
@@ -246,7 +262,7 @@ export function leaderboardHref(query: LeaderboardQuery, overrides: Partial<Lead
   if (next.window !== DEFAULT_STATISTICS_WINDOW) params.set("window", next.window);
   if (next.board !== "players") params.set("board", next.board);
   if (next.unitType !== null && LEADERBOARD_BOARD_DEFINITIONS[next.board].partitioned) {
-    params.set("type", next.unitType.toLowerCase());
+    params.set("type", next.unitType === "ALL" ? "all" : next.unitType.toLowerCase());
   }
   if (next.sort !== LEADERBOARD_BOARD_DEFINITIONS[next.board].defaultSort) params.set("sort", next.sort);
   if (next.dir !== "desc") params.set("dir", next.dir);
@@ -267,6 +283,7 @@ export function compareLeaderboardMetrics(left: LeaderboardMetric, right: Leader
 }
 
 function metricSortKey(metric: LeaderboardMetric): [number, number] {
+  if (metric.kind === "canonical") return [1, metric.canonicalRate ?? Number.NEGATIVE_INFINITY];
   if (metric.kind !== "ratio") return [1, metric.value];
   const { ratio } = metric;
   if (ratio.state === "RATIO") return [1, ratio.value];
@@ -320,6 +337,18 @@ export function rankLeaderboardRows(
   return ranked;
 }
 
+export function filterLeaderboardRowsByEventThreshold(
+  rows: LeaderboardRow[],
+  hideLowSamples: boolean,
+  threshold = 15,
+): LeaderboardRow[] {
+  if (!hideLowSamples) return [...rows];
+  return rows.filter((row) => {
+    const events = row.metrics.events;
+    return events?.kind === "count" ? events.value >= threshold : true;
+  });
+}
+
 function trimNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
 }
@@ -334,6 +363,10 @@ export function describeRatio(ratio: RatioMetric): string {
   return `${ratio.numerator} ÷ ${ratio.denominator}`;
 }
 
-export function formatLeaderboardMetric(metric: LeaderboardMetric): string {
-  return metric.kind === "ratio" ? formatRatio(metric.ratio) : trimNumber(metric.value);
+export function formatLeaderboardMetric(metric: LeaderboardMetric, standardizedMinutes = 1): string {
+  if (metric.kind === "ratio") return formatRatio(metric.ratio);
+  if (metric.kind === "canonical") return metric.canonicalRate === null
+    ? "—"
+    : trimNumber(metric.canonicalRate * standardizedMinutes);
+  return trimNumber(metric.value);
 }

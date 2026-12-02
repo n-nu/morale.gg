@@ -114,6 +114,7 @@ export async function getCommanderStatistics(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<CommanderStatistics> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, players: [] };
@@ -124,8 +125,22 @@ export async function getCommanderStatistics(
   const eventTimes = await getCanonicalEventTimes(undefined, version?.id);
   const eventIds = eventTimes.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId);
   const source = await getEffectiveFinalizedAuditObservations(eventIds, version?.id);
+  const observations = source.observations.filter((observation) => {
+    if (filters.eventType && observation.eventType !== filters.eventType) return false;
+    if (filters.unitType && filters.unitType !== "ALL" && observation.unitType !== filters.unitType) return false;
+    return true;
+  });
+  let players = buildCommanderPlayerStatistics(observations);
+  if (filters.hideLowSamples === true) {
+    players = players.map((player) => ({
+      ...player,
+      unitTypes: player.unitTypes.filter((stats) =>
+        stats.distinctEvents !== undefined && stats.distinctEvents >= 15,
+      ),
+    })).filter((player) => player.unitTypes.length > 0);
+  }
   return {
     window,
-    players: buildCommanderPlayerStatistics(source.observations),
+    players,
   };
 }

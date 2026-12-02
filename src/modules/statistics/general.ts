@@ -133,6 +133,7 @@ export async function getGeneralStatistics(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<GeneralStatistics> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, players: [] };
@@ -142,9 +143,21 @@ export async function getGeneralStatistics(
   } : undefined);
   const eventTimes = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEvents = new Set(eventTimes.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId));
-  const source = await getEffectiveFinalizedAuditObservations([...selectedEvents], version?.id);
+  const rawSource = await getEffectiveFinalizedAuditObservations([...selectedEvents], version?.id);
+  const source = {
+    ...rawSource,
+    observations: rawSource.observations.filter((observation) => {
+      if (filters.eventType && observation.eventType !== filters.eventType) return false;
+      if (filters.unitType && filters.unitType !== "ALL" && observation.unitType !== filters.unitType) return false;
+      return true;
+    }),
+  };
+  let players = buildGeneralPlayerStatistics(source, selectedEvents);
+  if (filters.hideLowSamples === true) {
+    players = players.filter((player) => player.distinctEventsCommanded >= 15);
+  }
   return {
     window,
-    players: buildGeneralPlayerStatistics(source, selectedEvents),
+    players,
   };
 }
