@@ -194,8 +194,8 @@ test("staging smoke and commit verification precede alias activation", async () 
   const { readFileSync } = await import("node:fs");
   const workflow = readFileSync(".github/workflows/staging-release.yml", "utf8");
   const smoke = workflow.indexOf("Smoke test the unaliased Staging deployment");
-  const commitCheck = workflow.indexOf("Reject a superseded Staging commit immediately before activation");
-  const activation = workflow.indexOf("vercel@latest alias set");
+  const commitCheck = workflow.indexOf('node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"');
+  const activation = workflow.indexOf("npx vercel@latest alias set");
 
   assert.ok(workflow.includes("--git-branch=staging"));
   assert.ok(smoke >= 0 && smoke < commitCheck);

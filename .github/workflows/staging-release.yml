@@ -64,7 +64,7 @@ jobs:
           echo "VERCEL_DEPLOYMENT_URL=$DEPLOYMENT_URL" >> "$GITHUB_ENV"
       - name: Smoke test the unaliased Staging deployment
         run: node scripts/release-smoke.mjs "https://$VERCEL_DEPLOYMENT_URL"
-      - name: Reject a superseded Staging commit immediately before activation
-        run: node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
       - name: Activate exact release commit
-        run: npx vercel@latest alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN" --token="$VERCEL_TOKEN"
+        run: |
+          node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
+          npx vercel@latest alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN" --token="$VERCEL_TOKEN"
