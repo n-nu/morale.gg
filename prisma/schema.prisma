@@ -28,6 +28,7 @@ model User {
   reviewedEventResults EventResult[] @relation("EventResultReviewer")
   communityAdministratorAssignments CommunityAdministratorAssignment[]
   communityAdministratorActions CommunityModerationAction[] @relation("ModerationActor")
+  moderationRegistryEntries PlayerModerationRegistryEntry[]
 }
 
 model CommunityAdministratorAssignment {
@@ -293,6 +294,7 @@ model Player {
   moderationNotes  PlayerModerationNote[]
   invalidations    PlayerEventInvalidation[]
   moderationActions CommunityModerationAction[]
+  moderationRegistryEntry PlayerModerationRegistryEntry?
 
   @@index([robloxSyncedAt])
 }
@@ -559,11 +561,25 @@ enum CommunityModerationActionType {
   PLAYER_NOTES_CLEARED
   PLAYER_EVENT_INVALIDATED
   PLAYER_EVENT_RESTORED
+  PLAYER_REGISTRY_ADDED
+  PLAYER_REGISTRY_ARCHIVED
+  PLAYER_REGISTRY_RESTORED
 }
 
 enum CommunityActionAuthority {
   DEVELOPER
   COMMUNITY_ADMINISTRATOR
+}
+
+model PlayerModerationRegistryEntry {
+  playerId      String   @id
+  addedAt       DateTime @default(now())
+  addedByUserId String?
+  archivedAt    DateTime?
+  player        Player   @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  addedBy       User?    @relation(fields: [addedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([archivedAt, addedAt, playerId])
 }
 
 model PlayerBlacklist {

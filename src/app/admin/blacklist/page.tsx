@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { requireCommunityAuthority } from "@/modules/community-administration/server/authorization";
 import {
   getPlayerModerationDetails,
   listPlayerModeratedEvents,
-  listPlayersWithModerationState,
 } from "@/modules/moderation/server/queries";
+import { moderationRegistry } from "@/modules/moderation/server/registry";
+import { RegistryMembershipForm } from "./registry-membership-form";
 import {
   editPlayerBlacklistAction,
   invalidatePlayerEventsAction,
@@ -31,22 +33,29 @@ export default async function BlacklistManagementPage({
     gameVersion?: string;
     eventType?: string;
     invalidation?: string;
+    archived?: string;
+    page?: string;
   }>;
 }) {
   await requireCommunityAuthority();
   const params = await searchParams;
   const query = typeof params.q === "string" ? params.q.trim().slice(0, 128) : "";
-  let players = await listPlayersWithModerationState(query);
-  if (params.status === "active") players = players.filter((player) => player.activeBlacklist);
-  if (params.status === "inactive") players = players.filter((player) => !player.activeBlacklist);
-  if (params.status === "invalidated") players = players.filter((player) => player.invalidations.length > 0);
-  if (params.classification === "CHEATING" || params.classification === "OTHER") {
-    players = players.filter((player) => player.activeBlacklist?.classification === params.classification);
-  }
-  const selectedPlayer = typeof params.player === "string"
-    ? players.find((player) => player.id === params.player) ?? players[0] ?? null
-    : players[0] ?? null;
-  const details = selectedPlayer ? await getPlayerModerationDetails(selectedPlayer.id) : null;
+  const archived = params.archived === "true";
+  const registry = await moderationRegistry().list({
+    query, status: params.status, classification: params.classification,
+    archived, page: Number(params.page),
+  });
+  const details = typeof params.player === "string" ? await getPlayerModerationDetails(params.player) : null;
+  const selectedPlayer = details ? {
+    ...details.player,
+    activeBlacklist: details.blacklists.find((record) =>
+      !record.removedAt && (!record.expiresAt || record.expiresAt > new Date())) ?? null,
+    invalidations: details.invalidations.filter((record) => !record.restoredAt),
+  } : null;
+  const pageHref = (page: number) => {
+    const search = new URLSearchParams({ q: query, status: params.status ?? "", classification: params.classification ?? "", archived: String(archived), page: String(page) });
+    return `/admin/blacklist?${search}`;
+  };
   let moderatedEvents = selectedPlayer ? await listPlayerModeratedEvents(selectedPlayer.id) : [];
   if (params.start) moderatedEvents = moderatedEvents.filter((event) => event.scheduledAt >= new Date(params.start!));
   if (params.end) moderatedEvents = moderatedEvents.filter((event) => event.scheduledAt <= new Date(params.end!));
@@ -60,18 +69,26 @@ export default async function BlacklistManagementPage({
       <div>
         <p className="text-xs font-bold uppercase tracking-[0.12em] text-gold">Community moderation</p>
         <h1 className="mt-1 text-2xl font-extrabold text-white">Blacklist Management</h1>
+        <p className="mt-2 text-sm text-muted">Moderation registry. Only explicitly added or previously moderated Players appear here.</p>
+        <div className="mt-3 flex gap-4 text-sm font-bold text-gold">
+          <Link href="/admin/blacklist/add" className="rounded bg-gold px-3 py-2 text-gold-ink">Add Player</Link>
+          <Link href={archived ? "/admin/blacklist" : "/admin/blacklist?archived=true"} className="py-2">{archived ? "View active entries" : "View archived entries"}</Link>
+        </div>
       </div>
       <form action="/admin/blacklist" className="flex gap-3">
-        <label className="flex-1 text-sm font-semibold text-foreground">Username or Roblox ID
+        <input type="hidden" name="archived" value={String(archived)} />
+        <label className="flex-1 text-sm font-semibold text-foreground">Search registry by username or Roblox ID
           <input name="q" defaultValue={query} maxLength={128} className="mt-1 block w-full rounded-md border border-edge-strong bg-background px-3 py-2" />
         </label>
         <button className="mt-6 h-10 rounded-md bg-gold px-4 text-sm font-bold text-gold-ink">Search</button>
       </form>
       <form action="/admin/blacklist" className="grid gap-3 rounded-[10px] border border-edge bg-surface p-4 sm:grid-cols-4">
         <input type="hidden" name="q" value={query} />
+        <input type="hidden" name="archived" value={String(archived)} />
+        {selectedPlayer && <input type="hidden" name="player" value={selectedPlayer.id} />}
         <label className="text-xs text-muted">Moderation status
           <select name="status" defaultValue={params.status ?? ""} className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground">
-            <option value="">All</option><option value="active">Active</option><option value="inactive">Expired / removed</option><option value="invalidated">Invalidated observations</option>
+            <option value="">All registered entries</option><option value="active">Currently blacklisted</option><option value="inactive">Currently unrestricted</option><option value="invalidated">Invalidated performance</option>
           </select>
         </label>
         <label className="text-xs text-muted">Classification
@@ -79,19 +96,35 @@ export default async function BlacklistManagementPage({
             <option value="">All</option><option value="CHEATING">Cheating</option><option value="OTHER">Other</option>
           </select>
         </label>
-        <label className="text-xs text-muted">Start date<input name="start" type="date" defaultValue={params.start ?? ""} className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground" /></label>
-        <label className="text-xs text-muted">End date<input name="end" type="date" defaultValue={params.end ?? ""} className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground" /></label>
-        <label className="text-xs text-muted">Event type<input name="eventType" defaultValue={params.eventType ?? ""} placeholder="e.g. Battle" className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground" /></label>
-        <label className="text-xs text-muted">Invalidation status
-          <select name="invalidation" defaultValue={params.invalidation ?? ""} className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground">
-            <option value="">All</option><option value="invalidated">Invalidated</option><option value="valid">Valid</option>
-          </select>
-        </label>
-        <input name="gameVersion" type="hidden" value={params.gameVersion ?? ""} />
         <button className="w-fit rounded border border-edge-strong px-3 py-2 text-xs font-bold">Apply filters</button>
       </form>
+      <section aria-label={archived ? "Archived registry entries" : "Active registry entries"} className="space-y-3">
+        <h2 className="text-lg font-bold">{archived ? "Archived registry entries" : "Active registry entries"} ({registry.total})</h2>
+        {registry.players.map((player) => (
+          <article key={player.id} className="rounded border border-edge bg-surface p-4">
+            <Link href={`/admin/blacklist?player=${encodeURIComponent(player.id)}${archived ? "&archived=true" : ""}`} className="font-bold text-gold">
+              {player.robloxUsername || player.playerId} - Open administrative Player profile
+            </Link>
+            <p className="mt-1 font-mono text-xs text-muted">Roblox ID: {player.playerId}</p>
+            <p className="mt-2 text-sm">{player.blacklistRecords[0]
+              ? `Currently blacklisted - ${player.blacklistRecords[0].classification} - ${player.blacklistRecords[0].expiresAt ? `expires ${player.blacklistRecords[0].expiresAt.toISOString()}` : "indefinite"}`
+              : "Currently unrestricted"}</p>
+            <p className="text-xs text-muted">{player._count.invalidations} invalidated Event association(s)</p>
+            <RegistryMembershipForm playerId={player.id} operation={archived ? "restore" : "archive"} disabled={!archived && player.blacklistRecords.length > 0} />
+          </article>
+        ))}
+        {registry.total === 0 && <p role="status" className="text-sm text-muted">
+          {query || params.status || params.classification ? "No registry entries match these filters."
+            : archived ? "No archived registry entries." : "The moderation registry is empty. Use Add Player to register an entry."}
+        </p>}
+        {registry.pageCount > 1 && <nav aria-label="Registry pages" className="flex gap-4 text-sm text-gold">
+          {registry.page > 1 && <Link href={pageHref(registry.page - 1)}>Previous page</Link>}
+          <span>Page {registry.page} of {registry.pageCount}</span>
+          {registry.page < registry.pageCount && <Link href={pageHref(registry.page + 1)}>Next page</Link>}
+        </nav>}
+      </section>
       <div className="space-y-4">
-        {players.map((player) => (
+        {(selectedPlayer ? [selectedPlayer] : []).map((player) => (
           <article key={player.id} className="rounded-[10px] border border-edge bg-surface p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <div>
@@ -144,25 +177,20 @@ export default async function BlacklistManagementPage({
                 <button className="rounded border border-edge-strong px-3 py-2 text-xs font-bold">Unblacklist</button>
               </form>
             )}
-            <form action={updatePlayerModerationNotesAction} className="mt-4 grid gap-2">
-              <input type="hidden" name="playerId" value={player.id} />
-              <input type="hidden" name="revision" value="0" />
-              <label className="text-xs font-bold uppercase text-muted">Private moderation notes
-                <textarea name="content" rows={3} placeholder="Persistent private notes" className="mt-1 block w-full rounded border border-edge bg-surface-2 px-3 py-2 text-sm normal-case text-foreground" />
-              </label>
-              <input name="reason" required maxLength={2000} placeholder="Reason for note change" className="rounded border border-edge bg-surface-2 px-3 py-2 text-sm" />
-              <button className="w-fit rounded border border-edge-strong px-3 py-2 text-xs font-bold">Save notes</button>
-            </form>
             {player.invalidations.length > 0 && (
               <p className="mt-3 text-xs text-red-300">{player.invalidations.length} currently invalidated Event association(s)</p>
             )}
           </article>
         ))}
-        {players.length === 0 && <p className="text-sm text-muted">No matching Players.</p>}
       </div>
       {selectedPlayer && details && (
         <section className="rounded-[10px] border border-edge bg-surface p-5">
           <h2 className="text-lg font-bold text-white">Moderated Player detail: {details.player.robloxUsername || details.player.playerId}</h2>
+          <p className="mt-2 text-xs text-muted">
+            Registered {details.player.moderationRegistryEntry?.addedAt.toISOString()} by {details.player.moderationRegistryEntry?.addedBy?.name || details.player.moderationRegistryEntry?.addedBy?.id || "historical actor unavailable"}.
+            {details.player.moderationRegistryEntry?.archivedAt && " This entry is archived; a blacklist operation restores active registry visibility."}
+          </p>
+          <RegistryMembershipForm playerId={details.player.id} operation={details.player.moderationRegistryEntry?.archivedAt ? "restore" : "archive"} disabled={!details.player.moderationRegistryEntry?.archivedAt && !!selectedPlayer.activeBlacklist} />
           <div className="mt-4 grid gap-5 lg:grid-cols-2">
             <div>
               <h3 className="text-sm font-bold text-white">Persistent private notes</h3>
@@ -193,6 +221,23 @@ export default async function BlacklistManagementPage({
           </div>
           <div className="mt-6">
             <h3 className="text-sm font-bold text-white">Recorded Player–Event participation</h3>
+            <form action="/admin/blacklist" className="mt-3 grid gap-3 sm:grid-cols-4">
+              <input type="hidden" name="player" value={details.player.id} />
+              <input type="hidden" name="archived" value={String(archived)} />
+              <input type="hidden" name="q" value={query} />
+              <input type="hidden" name="status" value={params.status ?? ""} />
+              <input type="hidden" name="classification" value={params.classification ?? ""} />
+              <label className="text-xs text-muted">Event start date<input name="start" type="date" defaultValue={params.start ?? ""} className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground" /></label>
+              <label className="text-xs text-muted">Event end date<input name="end" type="date" defaultValue={params.end ?? ""} className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground" /></label>
+              <label className="text-xs text-muted">Event type<input name="eventType" defaultValue={params.eventType ?? ""} placeholder="e.g. Battle" className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground" /></label>
+              <label className="text-xs text-muted">Event invalidation status
+                <select name="invalidation" defaultValue={params.invalidation ?? ""} className="mt-1 block w-full rounded border border-edge bg-surface-2 px-2 py-2 text-sm text-foreground">
+                  <option value="">All</option><option value="invalidated">Invalidated</option><option value="valid">Valid</option>
+                </select>
+              </label>
+              <input name="gameVersion" type="hidden" value={params.gameVersion ?? ""} />
+              <button className="w-fit rounded border border-edge-strong px-3 py-2 text-xs font-bold">Filter recorded Events</button>
+            </form>
             <p className="mt-1 text-xs text-muted">Check Events to invalidate or restore. Selections are explicit and require a private reason.</p>
             <form action={invalidatePlayerEventsAction} className="mt-3">
               <input type="hidden" name="playerId" value={details.player.id} />
