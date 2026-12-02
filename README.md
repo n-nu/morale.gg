@@ -237,8 +237,10 @@ Open [http://localhost:3000](http://localhost:3000). For the guided 5-10 minute 
 
 Pull requests targeting `main` or `staging` and pushes to either branch run
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
-The workflow provides three stable checks:
+The workflow provides four stable checks:
 
+- `CI / Migration immutability`: protects committed migration directories in
+  pull requests; see [migration history and policy](docs/MIGRATION_HISTORY.md)
 - `CI / Quality`: npm install, Prisma validate/generate, lint, and type-check
 - `CI / Test`: npm install, Prisma validate/generate, migration deploy/status,
   an isolated PostgreSQL 16 database, demo fixture setup, and the automated suite
