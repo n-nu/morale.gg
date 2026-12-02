@@ -23,7 +23,14 @@
       "backfills historical Player moderation registry rows",
       "adds enum values and creates a table",
       "requires population and referential-integrity verification"
-    ]
+    ],
+    "stagingApproval": {
+      "environment": "staging",
+      "checksums": [
+        "9bf30a96f24a8028d20be761d6e9a367f3c93fced929307740d2cc51725c1d0b",
+        "281f648823cfdee5b25979186561d73c00a94c90534869d5574c989497918941"
+      ]
+    }
   },
   "20261202190000_reconcile_game_version_metadata": {
     "risk": "high",
@@ -32,6 +39,13 @@
       "drops an existing database default",
       "holds a table lock",
       "requires exact GameStatDefinition metadata verification"
-    ]
+    ],
+    "stagingApproval": {
+      "environment": "staging",
+      "checksums": [
+        "4917092107c16fa03de017f87bcfca32006e8497b6fa61415c452ebcba1403bd",
+        "be76839e8ed22568e181483ae5046a427d256ade76d229f25cad4f3e2d8b2750"
+      ]
+    }
   }
 }

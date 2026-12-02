@@ -31,9 +31,11 @@ migrations. It must not be used as authorization to merge, migrate, or deploy.
 - Production dispatch requires a full SHA, `PRODUCTION_RELEASE_ENABLED=true`,
   and equality with the protected `origin/main` tip.
 - Staging and Production workflows use non-cancelling environment concurrency
-  groups. Staging currently has no environment secrets or deployment
-  restrictions; Production has no environment. Configure these before any
-  hosted activation.
+  groups. The Staging environment is restricted to the `staging` branch.
+  Production has no environment and remains disabled.
+- The two specifically approved Staging migrations remain high risk. The
+  Staging-only exception accepts only their exact LF/CRLF checksums; it does
+  not authorize either migration in Production or any future migration.
 
 ## PostgreSQL major-version verification
 
@@ -54,14 +56,15 @@ explicit local migration/backup plan.
 
 GitHub:
 
-1. Create `staging` and `production` environments.
-2. Add required reviewers to `production`; do not add reviewers to `staging`
-   unless routine release approval is intentionally changed.
-3. Set `PRODUCTION_RELEASE_ENABLED=false` as an environment variable and only
-   change it to `true` through separately authorized activation.
-4. Add the Staging and Production variables/secrets listed above.
-5. Keep workflow permissions at `contents: read`.
-6. Keep required CI status checks and non-fast-forward/deletion protections.
+1. Keep the existing `staging` environment restricted to the `staging` branch.
+2. Keep workflow permissions at `contents: read` and require `CI / Quality`,
+   `CI / Test`, and `CI / Build` on the protected release branches.
+3. `PRODUCTION_RELEASE_ENABLED=false` is explicitly set as a repository
+   variable. Do not change it or configure Production as part of Staging
+   activation.
+4. Configure the two Staging environment secrets only after their values are
+   created and verified: `STAGING_DATABASE_URL` and `VERCEL_TOKEN`.
+5. Keep required CI status checks and non-fast-forward/deletion protections.
 
 Vercel:
 
@@ -91,8 +94,9 @@ Read-only hosted verification found:
 - The Staging migration history has 30 applied migrations, zero failed
   migrations, and all four FINAL Audit immutability triggers enabled.
 - Repository migrations `20261202033000_moderation_registry` and
-  `20261202190000_reconcile_game_version_metadata` remain pending. Both are
-  classified as requiring explicit review before Staging migration execution.
+  `20261202190000_reconcile_game_version_metadata` remain pending. Their
+  exact reviewed Staging SQL is approved below; live migration assumptions
+  must be revalidated immediately before execution.
 - The moderation-history source tables currently contain zero distinct
   Players for the registry backfill, so the migration is expected to insert
   zero registry rows. The two Routs metadata notes already have their
@@ -105,28 +109,29 @@ Read-only hosted verification found:
 - Project history retention is 6 hours on the current Free plan.
 - The project currently has three branches (Production, Staging, and Preview)
   and no listed snapshots. A temporary point-in-time branch fits within the
-  Free plan's 10-branch limit, but has not been created.
+  Free plan's 10-branch limit, but has not been created. Create it immediately
+  before the approved release, not during preparation.
 
 Configured infrastructure:
 
 - GitHub environment `staging` exists.
 - All eight non-secret Staging variables are configured.
-- The Staging environment currently has zero secrets, no required reviewers,
-  and no deployment branch restriction. The active Staging ruleset requires
-  `CI / Quality`, `CI / Test`, and `CI / Build`, and prevents deletion and
-  non-fast-forward updates; it requires zero approving reviews.
+- The Staging environment has zero secrets and no required reviewers. Its
+  deployment branch policy now permits only `staging`. The active Staging
+  ruleset requires `CI / Quality`, `CI / Test`, and `CI / Build`, and prevents
+  deletion and non-fast-forward updates; it requires zero approving reviews.
 - GitHub Actions workflow permissions default to read-only, and the release
   workflow declares `contents: read`.
-- No GitHub `production` environment exists, and
-  `PRODUCTION_RELEASE_ENABLED` is unset. The Production workflow checks for
-  the literal `true`, so the missing value fails closed; do not create or
-  enable Production configuration as part of Staging activation.
+- No GitHub `production` environment exists. The repository variable
+  `PRODUCTION_RELEASE_ENABLED` is explicitly `false`; do not create a
+  Production environment or change Production infrastructure as part of
+  Staging activation.
 - Vercel project `morale-gg` has an ignore command that exits 0 for
   `staging` and `main`, skipping independent Git builds. Feature branches exit
   1 and remain eligible for Preview builds.
 - Vercel has separate Preview `DATABASE_URL` variables for the `staging`
-  branch and for generic Preview deployments. Their secret values were not
-  read, so their actual database endpoints and runtime role separation remain
+  branch and for generic Preview deployments. Their values were not read;
+  actual Neon targets, runtime-role separation, and candidate access remain
   unverified. Feature Preview checks continue to pass.
 - The `staging.morale.gg` alias points to the Vercel deployment associated
   with Staging commit
@@ -134,33 +139,45 @@ Configured infrastructure:
   moderation-registry code while the live database does not yet have the
   registry table; registry-dependent routes are not schema-ready until the
   pending migration runs.
-- Neon role `morale_staging_migrator` exists on the Staging branch, but it is
-  a member of `neon_superuser` with database/role creation, replication, and
-  row-level-security bypass privileges. It is not least-privilege and must
-  not be used. Treat its credential as compromised; revoke it and replace it
-  only after explicit approval and a reviewed privilege design.
+- The excessive Staging role `morale_staging_migrator` was revoked. Its
+  replacement now has LOGIN but no password is set. It is not a member of
+  `neon_superuser`, has no role/database creation, replication, or RLS-bypass
+  attributes, and has no default table grants. Its permissions are limited to
+  migration history reads/inserts/updates; reads of the moderation backfill
+  source tables and `User`; references to `Player` and `User`;
+  reads/updates on `GameStatDefinition`; and schema `USAGE`/`CREATE`.
+  `GameVersion` and `CommunityModerationActionType` are owned by this
+  migration role because Prisma must alter them. This ownership necessarily
+  gives the role full owner authority over that one table/type and the table's
+  indexes; no other existing table is owned by it. Vercel's runtime role has
+  not yet been verified and must remain separate.
+- The role's privileges were reduced after inspection. The role was revoked
+  before the dependency inspection completed; confirm Vercel has no runtime
+  dependency on it before relying on the replacement.
 - Neon branch protection could not be enabled because the current plan has
   reached its protected-branch limit. The owner authorized proceeding without
   this control; no paid-plan change is required or planned.
 
 Missing before activation:
 
-- GitHub secret `STAGING_DATABASE_URL` with a direct non-pooled role URL.
-- GitHub secret `VERCEL_TOKEN` with project deployment scope.
-- Restrict the Staging GitHub environment to protected branches.
+- GitHub secrets `STAGING_DATABASE_URL` and `VERCEL_TOKEN`. The role has no
+  password yet; the owner must set it through a secure Neon UI/interactive
+  password prompt and add the direct, non-pooled connection as the Staging
+  secret without sharing the value.
+- A Vercel token limited to the Morale.gg project, added as the Staging
+  environment secret without sharing the value.
 - Verify the hidden Vercel Preview database URLs map generic Preview to the
   Preview Neon branch and the `staging` override to the Staging Neon branch,
   using a separate pooled runtime credential. Do not expose either URL.
-- Explicit review and approval of both pending migration classes.
+- Confirm protected candidate smoke access; the Vercel deployment-protection
+  configuration and any required bypass credential have not been verified.
+- The two approved migration checksums and data assumptions must still match
+  at release time.
 - Create a temporary pre-migration recovery branch immediately before the
-  approved migration, or approve another tested recovery procedure. No
-  recovery branch has been created.
-- The current preflight blocks both pending high-risk migrations; explicit
-  migration approval alone does not bypass that repository policy. Resolve
-  the policy gate in a reviewed PR before merge.
+  approved migration. No recovery branch has been created.
 - Verify the Vercel CLI token and explicit workflow deployment/alias path
-  against the active project. The token is not configured, so that path has
-  not yet been exercised.
+  against the active project. No local Vercel CLI authentication is available,
+  and the token is not configured, so that path has not yet been exercised.
 
 ## Latest release workflow safeguards
 
@@ -179,10 +196,19 @@ pre-activation smoke/activation controls are separately reviewed.
 
 Forward migrations are required for released migration changes. Failed or
 rolled-back migration records, unexpected migration history entries, and
-high-risk migrations block deployment. `scripts/migration-safety.json`
-contains narrowly scoped review requirements. The exact historical
-immutability exception in `scripts/check-migration-immutability.mjs` is not a
-general checksum bypass.
+unapproved high-risk migrations block deployment. The exact Staging approval
+is restricted to the two owner-approved migration names, Staging only, and the
+following checksum pairs:
+
+| Migration | LF checksum | CRLF checksum |
+|---|---|---|
+| `20261202033000_moderation_registry` | `9bf30a96f24a8028d20be761d6e9a367f3c93fced929307740d2cc51725c1d0b` | `281f648823cfdee5b25979186561d73c00a94c90534869d5574c989497918941` |
+| `20261202190000_reconcile_game_version_metadata` | `4917092107c16fa03de017f87bcfca32006e8497b6fa61415c452ebcba1403bd` | `be76839e8ed22568e181483ae5046a427d256ade76d229f25cad4f3e2d8b2750` |
+
+Any SQL edit, unrecognized line-ending form, Production run, or future
+high-risk migration remains blocked. The general high-risk gate is intact.
+The exact historical immutability exception in
+`scripts/check-migration-immutability.mjs` is not a general checksum bypass.
 
 The historical migrations below remain high risk:
 
@@ -244,19 +270,65 @@ alias operation must still be validated against the active Vercel account
 before activation. The repository does not contain Vercel credentials and
 has not activated this workflow.
 
+The candidate smoke test requires public routes to return HTTP 200 and
+rejects unexpected responses on protected paths. If Vercel deployment
+protection blocks the unaliased deployment, configure a narrowly scoped
+preview-deployment bypass for the GitHub workflow without weakening general
+deployment protection. Keep that bypass credential in the Staging GitHub
+environment only; the workflow path has not yet been live-tested.
+
+## Recovery procedure
+
+Immediately before the approved Staging release:
+
+1. Record the current Staging branch ID, endpoint, and UTC time. Create a
+   temporary branch from the Staging branch at that point in time; do not use
+   Production or Preview as its parent.
+2. Verify the new branch's parent, timestamp, database identity, and successful
+   connection. Keep its credentials out of application and CI runtime config.
+3. Retain the branch until the release is verified and the six-hour history
+   window has passed; then obtain owner confirmation before cleanup. Do not
+   delete it while investigating an incident.
+4. For an application-only failure, leave the migrated database in place and
+   repoint the Staging alias to the last known-good deployment after
+   confirming that version is compatible with the expanded schema.
+5. Do not automatically reverse migrations. For a database-corruption or
+   incompatible-schema incident, stop writes where practical, preserve the
+   recovery branch, and have the owner decide between point-in-time recovery
+   and a deliberate data reconciliation.
+6. If writes occurred after migration, restoring the pre-migration state loses
+   those writes. Pause application writes, export/reconcile them where
+   feasible, and obtain explicit owner approval before any restore or branch
+   promotion. Human intervention is required for data loss, conflicting
+   writes, uncertain point-in-time selection, or any Production impact.
+
 ## Activation sequence
 
-1. Review and merge the implementation PR.
-2. Require `CI / Quality`, `CI / Test`, and `CI / Build` on `staging` and
-   `main`; require review for workflow/checker changes.
-3. Create and approve the GitHub environments and secrets.
-4. Configure Neon direct migration credentials and record the project,
-   endpoint, branch, database, and host values.
-5. Disable the hosted Git deployments that could activate a release before
-   migration success.
-6. Create a Vercel deployment token and validate one Preview/Staging build.
-7. Separately authorize and test the Staging workflow after review.
-8. Keep the production workflow manual and environment-protected.
+1. **Owner:** Set the migration-role password interactively in Neon and add
+   `STAGING_DATABASE_URL` and a project-scoped `VERCEL_TOKEN` to the GitHub
+   `staging` environment. Do not send either value in chat.
+2. **Owner:** Verify Preview and Staging runtime `DATABASE_URL` targets and
+   roles in Vercel; confirm neither uses the migration credential. Confirm
+   the unaliased candidate can be smoke-tested without weakening deployment
+   protection.
+3. **Assistant:** Verify the secret names, role attributes/privileges, branch
+   restrictions, CI checks, and exact migration checksums without reading or
+   printing secret values. Live Vercel deployment validation requires the
+   owner-configured token.
+4. **Owner:** Approve merge of PR #57. Do not enable Production.
+5. **Owner + assistant:** Immediately before the first Staging release, create
+   and verify the temporary recovery branch; recheck identity, applied
+   checksums, migration history, source counts/notes, expected DDL, and trigger
+   state. Stop for any consequential drift.
+6. **Owner:** Authorize the first controlled Staging release. The workflow
+   migrates, verifies integrity, builds the exact commit, smoke-tests the
+   unaliased candidate, rechecks branch tip, and only then assigns the alias.
+7. **Owner + assistant:** Review the no-pending-migrations outcome first.
+   Then separately review and authorize the approved additive-migration
+   release; retain the recovery branch until verified and follow the recovery
+   procedure if any gate fails.
+8. **Owner:** Keep `PRODUCTION_RELEASE_ENABLED=false`. No Production database,
+   deployment, environment, or credential is changed by this sequence.
 
 No activation step above is included in repository implementation work.
 

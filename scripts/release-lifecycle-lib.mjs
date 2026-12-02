@@ -84,12 +84,7 @@ export function verifyProtectedReleaseCandidate(environment, branchTip, requeste
 
 export function classifyMigration(migrationName, migrationsDirectory = "prisma/migrations") {
   const migrationPath = join(migrationsDirectory, migrationName, "migration.sql");
-  let sql = "";
-  try {
-    sql = readFileSync(migrationPath, "utf8");
-  } catch {
-    sql = "";
-  }
+  const sql = readFileSync(migrationPath, "utf8");
 
   const reasons = [];
   const lower = sql.toLowerCase();
@@ -101,19 +96,31 @@ export function classifyMigration(migrationName, migrationsDirectory = "prisma/m
   if (/create\s+index\s+on/.test(lower) && !/concurrently/.test(lower)) reasons.push("creates a potentially locking index");
 
   let policy = { risk: "routine", reviewRequired: false, reasons: [] };
-  try {
-    const policyPath = join(migrationsDirectory, "..", "..", "scripts", "migration-safety.json");
-    const policies = JSON.parse(readFileSync(policyPath, "utf8"));
-    policy = policies[migrationName] ?? policy;
-  } catch {}
+  const policyPath = join(migrationsDirectory, "..", "..", "scripts", "migration-safety.json");
+  const policies = JSON.parse(readFileSync(policyPath, "utf8"));
+  policy = policies[migrationName] ?? policy;
 
   const uniqueReasons = [...new Set([...reasons, ...(policy.reasons ?? [])])];
   return {
     name: migrationName,
-    risk: policy.reviewRequired || uniqueReasons.length > 0 ? "high" : "routine",
+    risk: policy.risk === "high" || policy.reviewRequired || uniqueReasons.length > 0 ? "high" : "routine",
     reviewRequired: Boolean(policy.reviewRequired),
     reasons: uniqueReasons,
+    stagingApproval: policy.stagingApproval ?? null,
   };
+}
+
+export function isMigrationApprovedForEnvironment(migration, environment, migrationsDirectory = "prisma/migrations") {
+  if (environment !== "staging" || !migration.reviewRequired) return false;
+  const approval = migration.stagingApproval;
+  if (approval?.environment !== "staging" || !Array.isArray(approval.checksums)) return false;
+
+  const repository = repositoryMigrationChecksums(migration.name, migrationsDirectory);
+  if (!repository.found) return false;
+  const expectedChecksums = [...new Set([repository.lf, repository.crlf])].sort();
+  const approvedChecksums = [...approval.checksums].sort();
+  return approvedChecksums.length === expectedChecksums.length
+    && approvedChecksums.every((checksum, index) => checksum === expectedChecksums[index]);
 }
 
 export function verifyDatabaseIdentity(environment, databaseUrl, variables = process.env) {

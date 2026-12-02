@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   classifyMigration,
+  isMigrationApprovedForEnvironment,
   repositoryMigrationChecksums,
   readMigrationNames,
   verifyDatabaseIdentity,
@@ -89,6 +90,71 @@ test("documented trigger-disabling migrations are high risk", () => {
   const stats = classifyMigration("20261201150000_independent_dynamic_stats");
   assert.equal(stats.risk, "high");
   assert.equal(stats.reviewRequired, true);
+});
+
+test("exact migration approvals apply only to the reviewed Staging SQL checksums", () => {
+  for (const name of [
+    "20261202033000_moderation_registry",
+    "20261202190000_reconcile_game_version_metadata",
+  ]) {
+    const migration = classifyMigration(name);
+    assert.equal(isMigrationApprovedForEnvironment(migration, "staging"), true);
+    assert.equal(isMigrationApprovedForEnvironment(migration, "production"), false);
+    assert.equal(isMigrationApprovedForEnvironment(migration, "local"), false);
+  }
+
+  assert.equal(isMigrationApprovedForEnvironment(
+    classifyMigration("20261201120000_game_version_foundation"),
+    "staging",
+  ), false);
+});
+
+test("migration approvals fail closed when SQL changes or approvals are not exact", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "release-approval-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const migrations = join(root, "prisma", "migrations");
+  const migration = join(migrations, "20260101000000_approved");
+  mkdirSync(migration, { recursive: true });
+  writeFileSync(join(migration, "migration.sql"), "ALTER TABLE sample ADD COLUMN value TEXT;\n");
+  const checksums = repositoryMigrationChecksums("20260101000000_approved", migrations);
+  const policy = {
+    "20260101000000_approved": {
+      risk: "high",
+      reviewRequired: true,
+      reasons: ["requires explicit review"],
+      stagingApproval: {
+        environment: "staging",
+        checksums: [checksums.lf, checksums.crlf],
+      },
+    },
+  };
+  mkdirSync(join(root, "scripts"));
+  writeFileSync(join(root, "scripts", "migration-safety.json"), JSON.stringify(policy));
+  const approved = classifyMigration("20260101000000_approved", migrations);
+  assert.equal(isMigrationApprovedForEnvironment(approved, "staging", migrations), true);
+
+  writeFileSync(join(migration, "migration.sql"), "ALTER TABLE sample ADD COLUMN changed TEXT;\n");
+  const changed = classifyMigration("20260101000000_approved", migrations);
+  assert.equal(isMigrationApprovedForEnvironment(changed, "staging", migrations), false);
+
+  policy["20260101000000_approved"].stagingApproval.checksums = ["*"];
+  writeFileSync(join(root, "scripts", "migration-safety.json"), JSON.stringify(policy));
+  assert.equal(isMigrationApprovedForEnvironment(changed, "staging", migrations), false);
+});
+
+test("high-risk SQL without a narrow approval remains blocked", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "release-risk-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const migrations = join(root, "prisma", "migrations");
+  const migration = join(migrations, "20260101000000_unapproved");
+  mkdirSync(migration, { recursive: true });
+  mkdirSync(join(root, "scripts"));
+  writeFileSync(join(migration, "migration.sql"), "DROP TABLE sample;\n");
+  writeFileSync(join(root, "scripts", "migration-safety.json"), "{}");
+
+  const classification = classifyMigration("20260101000000_unapproved", migrations);
+  assert.equal(classification.risk, "high");
+  assert.equal(isMigrationApprovedForEnvironment(classification, "staging", migrations), false);
 });
 
 test("migration discovery is deterministic", () => {

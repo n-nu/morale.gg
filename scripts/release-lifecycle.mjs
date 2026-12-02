@@ -1,6 +1,7 @@
 import pg from "pg";
 import {
   classifyMigration,
+  isMigrationApprovedForEnvironment,
   readMigrationNames,
   verifyDatabaseIdentity,
   verifyAppliedMigrationChecksums,
@@ -51,8 +52,15 @@ async function preflight(environment) {
     const migrationSet = new Set(migrations);
     const divergent = [...names].filter((name) => !migrationSet.has(name));
     const failed = applied.rows.filter((row) => row.finished_at === null || row.rolled_back_at !== null);
-    const safety = pending.map((name) => classifyMigration(name));
-    const highRisk = safety.filter((item) => item.reviewRequired);
+    const safety = pending.map((name) => {
+      const migration = classifyMigration(name);
+      const approved = isMigrationApprovedForEnvironment(migration, environment);
+      return {
+        ...migration,
+        approval: approved ? "staging-exact-checksum" : "required",
+      };
+    });
+    const highRisk = safety.filter((item) => item.risk === "high" && item.approval === "required");
 
     if (failed.length) {
       throw new Error(`Blocked by ${failed.length} failed or rolled-back migration record(s)`);
