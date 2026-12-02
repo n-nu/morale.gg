@@ -52,15 +52,19 @@ jobs:
       - name: Verify released schema
         run: node scripts/release-lifecycle.mjs verify staging
       - name: Pull Vercel staging configuration
-        run: npx vercel@latest pull --yes --environment=preview --token="$VERCEL_TOKEN"
+        run: npx vercel@latest pull --yes --environment=preview --git-branch=staging --token="$VERCEL_TOKEN"
       - name: Build exact release commit
         run: npx vercel@latest build --yes --token="$VERCEL_TOKEN"
-      - name: Reject a superseded Staging commit before activation
-        run: node scripts/verify-release-commit.mjs staging "${{ github.sha }}"
-      - name: Activate exact release commit
+      - name: Deploy exact release commit without alias
         run: |
-          DEPLOYMENT_URL=$(npx vercel@latest deploy --prebuilt --yes --token="$VERCEL_TOKEN")
-          npx vercel@latest alias set "$DEPLOYMENT_URL" "$STAGING_DOMAIN" --token="$VERCEL_TOKEN"
+          DEPLOYMENT_URL=$(npx vercel@latest deploy --prebuilt --yes \
+            --meta githubCommitRef=staging \
+            --meta githubCommitSha="$GITHUB_SHA" \
+            --token="$VERCEL_TOKEN")
           echo "VERCEL_DEPLOYMENT_URL=$DEPLOYMENT_URL" >> "$GITHUB_ENV"
-      - name: Smoke test Staging
-        run: node scripts/release-smoke.mjs "https://$STAGING_DOMAIN"
+      - name: Smoke test the unaliased Staging deployment
+        run: node scripts/release-smoke.mjs "https://$VERCEL_DEPLOYMENT_URL"
+      - name: Reject a superseded Staging commit immediately before activation
+        run: node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
+      - name: Activate exact release commit
+        run: npx vercel@latest alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN" --token="$VERCEL_TOKEN"

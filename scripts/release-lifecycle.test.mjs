@@ -10,12 +10,13 @@ import {
   verifyDatabaseIdentity,
   verifyAppliedMigrationChecksums,
   verifyProtectedReleaseCandidate,
+  missingRequiredImmutabilityTriggers,
 } from "./release-lifecycle-lib.mjs";
 
 test("identity verification rejects missing and mismatched staging targets", () => {
   const base = {
     RELEASE_DATABASE_PROJECT_ID: "project",
-    RELEASE_DATABASE_ENDPOINT_ID: "endpoint",
+    RELEASE_DATABASE_ENDPOINT_ID: "ep-example",
     RELEASE_DATABASE_BRANCH_ID: "branch",
     RELEASE_DATABASE_NAME: "morale_staging",
     RELEASE_DATABASE_HOST: "ep-example.us-east-2.aws.neon.tech",
@@ -58,6 +59,25 @@ test("hosted migration URLs reject pooled endpoints", () => {
       RELEASE_DATABASE_NAME: "morale_staging",
       RELEASE_DATABASE_HOST: "ep-example-pooler.us-east-2.aws.neon.tech",
     },
+  ).ok, false);
+});
+
+test("hosted migration URLs require the exact configured endpoint host", () => {
+  const variables = {
+    RELEASE_DATABASE_PROJECT_ID: "project",
+    RELEASE_DATABASE_ENDPOINT_ID: "ep-example",
+    RELEASE_DATABASE_BRANCH_ID: "branch",
+    RELEASE_DATABASE_NAME: "morale_staging",
+    RELEASE_DATABASE_HOST: "ep-example.us-east-2.aws.neon.tech",
+  };
+  const url = "postgresql://user:pass@ep-example.us-east-2.aws.neon.tech/morale_staging?sslmode=require";
+  assert.equal(verifyDatabaseIdentity("staging", url, variables).ok, true);
+  assert.equal(verifyDatabaseIdentity("staging", url, { ...variables, RELEASE_DATABASE_HOST: "" }).ok, false);
+  assert.equal(verifyDatabaseIdentity("staging", `${url}&host=ep-other.us-east-2.aws.neon.tech`, variables).ok, false);
+  assert.equal(verifyDatabaseIdentity(
+    "staging",
+    "postgresql://user:pass@ep-other.us-east-2.aws.neon.tech/morale_staging?sslmode=require",
+    variables,
   ).ok, false);
 });
 
@@ -168,4 +188,41 @@ test("Vercel ignored-build logic reserves Staging and Main", async () => {
   assert.equal(check("staging").status, 0);
   assert.equal(check("main").status, 0);
   assert.equal(check("feature/test").status, 1);
+});
+
+test("staging smoke and commit verification precede alias activation", async () => {
+  const { readFileSync } = await import("node:fs");
+  const workflow = readFileSync(".github/workflows/staging-release.yml", "utf8");
+  const smoke = workflow.indexOf("Smoke test the unaliased Staging deployment");
+  const commitCheck = workflow.indexOf("Reject a superseded Staging commit immediately before activation");
+  const activation = workflow.indexOf("vercel@latest alias set");
+
+  assert.ok(workflow.includes("--git-branch=staging"));
+  assert.ok(smoke >= 0 && smoke < commitCheck);
+  assert.ok(commitCheck < activation);
+});
+
+test("production release SHA is passed to shell steps through the environment", async () => {
+  const { readFileSync } = await import("node:fs");
+  const workflow = readFileSync(".github/workflows/production-release.yml", "utf8");
+
+  assert.match(workflow, /RELEASE_SHA:\s*\$\{\{\s*inputs\.release_sha\s*\}\}/);
+  assert.doesNotMatch(workflow, /"\$\{\{\s*inputs\.release_sha\s*\}\}"/);
+  assert.match(workflow, /production "\$RELEASE_SHA"/);
+});
+
+test("post-migration integrity rejects disabled or misassociated triggers", () => {
+  const expected = [
+    { name: "audit_final_immutability", tableName: "Audit", functionName: "prevent_final_audit_mutation" },
+    { name: "audit_stat_value_final_immutability", tableName: "AuditStatValue", functionName: "prevent_final_audit_stat_mutation" },
+  ];
+  assert.deepEqual(missingRequiredImmutabilityTriggers([
+    { tgname: expected[0].name, table_name: "Audit", function_name: "prevent_final_audit_mutation", tgenabled: "O" },
+    { tgname: expected[1].name, table_name: "AuditStatValue", function_name: "prevent_final_audit_stat_mutation", tgenabled: "A" },
+  ], expected), []);
+  assert.deepEqual(missingRequiredImmutabilityTriggers([
+    { tgname: expected[0].name, table_name: "Audit", function_name: "prevent_final_audit_mutation", tgenabled: "O" },
+    { tgname: expected[0].name, table_name: "Other", function_name: "prevent_final_audit_mutation", tgenabled: "O" },
+    { tgname: expected[1].name, table_name: "AuditStatValue", function_name: "prevent_final_audit_stat_mutation", tgenabled: "R" },
+  ], expected), expected.map((trigger) => trigger.name));
 });

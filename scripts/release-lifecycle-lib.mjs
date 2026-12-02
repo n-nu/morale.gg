@@ -125,6 +125,9 @@ export function verifyDatabaseIdentity(environment, databaseUrl, variables = pro
   } catch {
     return { ok: false, reason: "DATABASE_URL is not a valid URL" };
   }
+  if (parsed.searchParams.has("host")) {
+    return { ok: false, reason: "DATABASE_URL must not override its hostname" };
+  }
 
   const databaseName = parsed.pathname.replace(/^\/+/, "").split(/[/?]/, 1)[0];
   if (!databaseName) return { ok: false, reason: "DATABASE_URL has no database name" };
@@ -143,6 +146,7 @@ export function verifyDatabaseIdentity(environment, databaseUrl, variables = pro
     "RELEASE_DATABASE_ENDPOINT_ID",
     "RELEASE_DATABASE_BRANCH_ID",
     "RELEASE_DATABASE_NAME",
+    "RELEASE_DATABASE_HOST",
   ];
   const missing = required.filter((name) => !variables[name]);
   if (missing.length) {
@@ -162,6 +166,21 @@ export function verifyDatabaseIdentity(environment, databaseUrl, variables = pro
   if (host.includes("-pooler")) {
     return { ok: false, reason: `${prefix} migration target must use a direct non-pooled Neon endpoint` };
   }
+  const expectedHost = variables.RELEASE_DATABASE_HOST.toLowerCase();
+  const endpointId = variables.RELEASE_DATABASE_ENDPOINT_ID.toLowerCase();
+  if (host !== expectedHost || !host.startsWith(`${endpointId}.`)) {
+    return { ok: false, reason: `${prefix} database host does not match the configured endpoint` };
+  }
 
   return { ok: true, databaseName, host: parsed.hostname };
+}
+
+export function missingRequiredImmutabilityTriggers(rows, requiredTriggers) {
+  return requiredTriggers.filter((expected) => {
+    const matches = rows.filter((row) => row.tgname === expected.name);
+    return matches.length !== 1
+      || !["O", "A"].includes(matches[0].tgenabled)
+      || matches[0].table_name !== expected.tableName
+      || matches[0].function_name !== expected.functionName;
+  }).map((trigger) => trigger.name);
 }

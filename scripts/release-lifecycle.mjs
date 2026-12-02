@@ -4,6 +4,7 @@ import {
   readMigrationNames,
   verifyDatabaseIdentity,
   verifyAppliedMigrationChecksums,
+  missingRequiredImmutabilityTriggers,
 } from "./release-lifecycle-lib.mjs";
 
 const { Client } = pg;
@@ -111,18 +112,24 @@ async function verify(environment) {
     );
     if (failed.rowCount) throw new Error("Failed migration records remain after deployment");
 
+    const requiredTriggers = [
+      { name: "audit_final_immutability", tableName: "Audit", functionName: "prevent_final_audit_mutation" },
+      { name: "audit_player_result_final_immutability", tableName: "AuditPlayerResult", functionName: "prevent_final_audit_child_mutation" },
+      { name: "audit_role_assignment_final_immutability", tableName: "AuditRoleAssignment", functionName: "prevent_final_audit_child_mutation" },
+      { name: "audit_stat_value_final_immutability", tableName: "AuditStatValue", functionName: "prevent_final_audit_stat_mutation" },
+    ];
     const triggerRows = await client.query(
-      "SELECT tgname, tgenabled FROM pg_trigger WHERE tgname = ANY($1::text[])",
-      [[
-        "audit_final_immutability",
-        "audit_player_result_final_immutability",
-        "audit_role_assignment_final_immutability",
-        "audit_stat_value_final_immutability",
-      ]],
+      `SELECT t.tgname, c.relname AS table_name, p.proname AS function_name, t.tgenabled
+       FROM pg_trigger AS t
+       JOIN pg_class AS c ON c.oid = t.tgrelid
+       JOIN pg_proc AS p ON p.oid = t.tgfoid
+       JOIN pg_namespace AS n ON n.oid = c.relnamespace
+       WHERE t.tgname = ANY($1::text[])
+         AND n.nspname = 'public'
+         AND NOT t.tgisinternal`,
+      [requiredTriggers.map((item) => item.name)],
     );
-    const enabled = new Set(triggerRows.rows.filter((row) => row.tgenabled !== "D").map((row) => row.tgname));
-    const missing = ["audit_final_immutability", "audit_player_result_final_immutability", "audit_role_assignment_final_immutability", "audit_stat_value_final_immutability"]
-      .filter((name) => !enabled.has(name));
+    const missing = missingRequiredImmutabilityTriggers(triggerRows.rows, requiredTriggers);
     if (missing.length) throw new Error(`Required immutability trigger(s) disabled or missing: ${missing.join(", ")}`);
 
     console.log(JSON.stringify({

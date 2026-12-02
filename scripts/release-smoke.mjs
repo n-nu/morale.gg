@@ -11,7 +11,7 @@ const paths = [
 
 for (const path of paths) {
   const response = await fetch(`${baseUrl}${path}`, { redirect: "manual" });
-  if (!response.ok && response.status !== 307 && response.status !== 302 && response.status !== 301) {
+  if (response.status !== 200) {
     throw new Error(`Smoke check failed for ${path}: HTTP ${response.status}`);
   }
   console.log(`${path}: HTTP ${response.status}`);
@@ -20,8 +20,8 @@ for (const path of paths) {
 const protectedPaths = ["/admin", "/staging-admin", "/dev"];
 for (const path of protectedPaths) {
   const response = await fetch(`${baseUrl}${path}`, { redirect: "manual" });
-  if (response.status === 200) {
-    throw new Error(`Protected route unexpectedly public: ${path}`);
+  if (![301, 302, 307, 308, 401, 403, 404].includes(response.status)) {
+    throw new Error(`Protected route returned an unexpected status: ${path}: HTTP ${response.status}`);
   }
   console.log(`${path}: HTTP ${response.status}`);
 }

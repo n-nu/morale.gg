@@ -39,17 +39,21 @@ jobs:
           ref: ${{ inputs.release_sha }}
           fetch-depth: 0
       - name: Verify immutable release SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
         run: |
-          if [[ ! "${{ inputs.release_sha }}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+          if [[ ! "$RELEASE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
             echo "release_sha must be a full 40-character commit SHA"
             exit 1
           fi
-          test "$(git rev-parse HEAD)" = "${{ inputs.release_sha }}"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
       - name: Fail closed unless Production activation is enabled
         run: |
           test "$PRODUCTION_RELEASE_ENABLED" = "true"
       - name: Verify protected Main release candidate
-        run: node scripts/verify-release-commit.mjs production "${{ inputs.release_sha }}"
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: node scripts/verify-release-commit.mjs production "$RELEASE_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -72,7 +76,9 @@ jobs:
       - name: Build exact release commit
         run: npx vercel@latest build --yes --prod --token="$VERCEL_TOKEN"
       - name: Reject a superseded Production commit before activation
-        run: node scripts/verify-release-commit.mjs production "${{ inputs.release_sha }}"
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: node scripts/verify-release-commit.mjs production "$RELEASE_SHA"
       - name: Activate exact release commit
         run: |
           DEPLOYMENT_URL=$(npx vercel@latest deploy --prebuilt --yes --prod --token="$VERCEL_TOKEN")
