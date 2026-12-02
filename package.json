@@ -31,6 +31,7 @@
     "release:preflight": "node scripts/release-lifecycle.mjs preflight",
     "release:verify": "node scripts/release-lifecycle.mjs verify",
     "release:smoke": "node scripts/release-smoke.mjs",
+    "release:verify-commit": "node scripts/verify-release-commit.mjs",
     "docker:up": "docker compose up",
     "docker:up:detached": "docker compose up -d",
     "docker:down": "docker compose down",

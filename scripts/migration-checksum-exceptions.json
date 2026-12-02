@@ -1,0 +1,35 @@
+{
+  "20261103120000_roblox_player_identity": {
+    "allowedEnvironments": [
+      "preview",
+      "staging",
+      "production"
+    ],
+    "allowedChecksums": [
+      "a28e5b5203e485ad5ca032340f7c1e7e90d52ca29e38594d8546949ae38c4b87"
+    ],
+    "reason": "Documented 2026-12-02 hosted CRLF reconciliation for the canonical Roblox identity migration."
+  },
+  "20261201120000_game_version_foundation": {
+    "allowedEnvironments": [
+      "local",
+      "preview",
+      "staging",
+      "production"
+    ],
+    "allowedChecksums": [
+      "ab54dccc89415834f6e236025fd66e0b6d293e33b800d4aa8554345c85429809",
+      "1fa29beee4942e35d7a25fa669ad66d33a81a564a74a6163ca0d6f71410c812f"
+    ],
+    "reason": "Exact LF/CRLF values documented by the reviewed 2026-12-02 migration reconciliation."
+  },
+  "20261201150000_independent_dynamic_stats": {
+    "allowedEnvironments": [
+      "local"
+    ],
+    "allowedChecksums": [
+      "e150b551d7f2ba49724421e566890b3c9eccdf037b183f529304d3ab1153d9ff"
+    ],
+    "reason": "Narrow local-development exception for the documented earlier dynamic-statistics migration variant; hosted environments remain required to match the canonical Staging LF/CRLF variants."
+  }
+}

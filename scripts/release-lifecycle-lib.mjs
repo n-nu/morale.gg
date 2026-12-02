@@ -1,11 +1,85 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
 export function readMigrationNames(migrationsDirectory = "prisma/migrations") {
   return readdirSync(migrationsDirectory, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
+}
+
+export function repositoryMigrationChecksums(migrationName, migrationsDirectory = "prisma/migrations") {
+  const path = join(migrationsDirectory, migrationName, "migration.sql");
+  let sql;
+  try {
+    sql = readFileSync(path, "utf8");
+  } catch {
+    return { found: false, lf: null, crlf: null };
+  }
+  const lf = sql.replace(/\r\n?/g, "\n");
+  const crlf = lf.replace(/\n/g, "\r\n");
+  return {
+    found: true,
+    lf: createHash("sha256").update(lf, "utf8").digest("hex"),
+    crlf: createHash("sha256").update(crlf, "utf8").digest("hex"),
+  };
+}
+
+export function verifyAppliedMigrationChecksums(appliedRows, environment, migrationsDirectory = "prisma/migrations") {
+  let exceptions = {};
+  try {
+    exceptions = JSON.parse(readFileSync(join(migrationsDirectory, "..", "..", "scripts", "migration-checksum-exceptions.json"), "utf8"));
+  } catch {}
+
+  const discrepancies = [];
+  const exceptionsUsed = [];
+  for (const row of appliedRows) {
+    if (!row.finished_at || row.rolled_back_at) continue;
+    const repository = repositoryMigrationChecksums(row.migration_name, migrationsDirectory);
+    if (!repository.found) {
+      discrepancies.push({
+        migrationName: row.migration_name,
+        reason: "missing",
+      });
+      continue;
+    }
+
+    const applied = String(row.checksum ?? "").toLowerCase();
+    const matches = applied && [repository.lf, repository.crlf].includes(applied);
+    if (matches) continue;
+
+    const exception = exceptions[row.migration_name];
+    const environmentAllowed = exception?.allowedEnvironments?.includes(environment);
+    const checksumAllowed = exception?.allowedChecksums?.includes(applied);
+    if (environmentAllowed && checksumAllowed) {
+      exceptionsUsed.push(row.migration_name);
+      continue;
+    }
+
+    discrepancies.push({
+      migrationName: row.migration_name,
+      reason: applied ? "mismatch" : "missing",
+      appliedChecksum: applied || null,
+    });
+  }
+  return { ok: discrepancies.length === 0, discrepancies, exceptionsUsed };
+}
+
+export function verifyProtectedReleaseCandidate(environment, branchTip, requestedSha, enabled = "false") {
+  if (!/^[0-9a-f]{40}$/i.test(requestedSha)) {
+    return { ok: false, reason: "Release SHA must be a full 40-character hexadecimal commit" };
+  }
+  if (environment === "production" && enabled !== "true") {
+    return { ok: false, reason: "Production release execution is disabled" };
+  }
+  if (!branchTip) {
+    return { ok: false, reason: "Protected branch tip could not be verified" };
+  }
+  if (branchTip.toLowerCase() !== requestedSha.toLowerCase()) {
+    return { ok: false, reason: "Requested SHA is superseded or not the protected branch tip" };
+  }
+  return { ok: true };
 }
 
 export function classifyMigration(migrationName, migrationsDirectory = "prisma/migrations") {
@@ -84,6 +158,9 @@ export function verifyDatabaseIdentity(environment, databaseUrl, variables = pro
   const host = parsed.hostname.toLowerCase();
   if (!host.includes(".") || !host.includes("neon")) {
     return { ok: false, reason: `${prefix} migration target is not a Neon host` };
+  }
+  if (host.includes("-pooler")) {
+    return { ok: false, reason: `${prefix} migration target must use a direct non-pooled Neon endpoint` };
   }
 
   return { ok: true, databaseName, host: parsed.hostname };

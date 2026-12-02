@@ -3,6 +3,7 @@ import {
   classifyMigration,
   readMigrationNames,
   verifyDatabaseIdentity,
+  verifyAppliedMigrationChecksums,
 } from "./release-lifecycle-lib.mjs";
 
 const { Client } = pg;
@@ -42,7 +43,7 @@ async function preflight(environment) {
       throw new Error("Prisma migration history table is missing");
     }
     const applied = await client.query(
-      'SELECT migration_name, finished_at, rolled_back_at, logs FROM "_prisma_migrations" ORDER BY started_at',
+      'SELECT migration_name, checksum, finished_at, rolled_back_at, logs FROM "_prisma_migrations" ORDER BY started_at',
     );
     const names = new Set(applied.rows.filter((row) => row.finished_at && !row.rolled_back_at).map((row) => row.migration_name));
     const pending = migrations.filter((name) => !names.has(name));
@@ -57,6 +58,13 @@ async function preflight(environment) {
     }
     if (divergent.length) {
       throw new Error(`Unexpected migration history entries are not present in this release: ${divergent.join(", ")}`);
+    }
+    const checksumVerification = verifyAppliedMigrationChecksums(applied.rows, environment);
+    if (!checksumVerification.ok) {
+      const details = checksumVerification.discrepancies
+        .map((item) => `${item.migrationName} (${item.reason}${item.appliedChecksum ? `: ${item.appliedChecksum}` : ""})`)
+        .join(", ");
+      throw new Error(`Unexpected migration checksum discrepancy: ${details}`);
     }
 
     console.log(JSON.stringify({
@@ -88,6 +96,16 @@ async function verify(environment) {
   try {
     client = new Client({ connectionString: databaseUrl });
     await client.connect();
+    const applied = await client.query(
+      'SELECT migration_name, checksum, finished_at, rolled_back_at FROM "_prisma_migrations" ORDER BY started_at',
+    );
+    const checksumVerification = verifyAppliedMigrationChecksums(applied.rows, environment);
+    if (!checksumVerification.ok) {
+      const details = checksumVerification.discrepancies
+        .map((item) => `${item.migrationName} (${item.reason}${item.appliedChecksum ? `: ${item.appliedChecksum}` : ""})`)
+        .join(", ");
+      throw new Error(`Unexpected migration checksum discrepancy after deployment: ${details}`);
+    }
     const failed = await client.query(
       'SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL',
     );

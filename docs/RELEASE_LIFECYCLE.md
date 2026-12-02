@@ -17,6 +17,66 @@
 This implementation prepares hosted automation but does not activate hosted
 migrations. It must not be used as authorization to merge, migrate, or deploy.
 
+## Hardening controls
+
+- Before hosted preflight, `_prisma_migrations.checksum` is compared with
+  SHA-256 of the repository migration file, normalized for LF and CRLF
+  line endings. The database checksum is never changed.
+- Mismatched, missing, or unrecognized applied migration records block the
+  release. Exceptions are limited to exact migration names, environments, and
+  checksum values in `scripts/migration-checksum-exceptions.json`.
+- A superseded Staging commit is rechecked against `origin/staging`
+  immediately before activation.
+- Production dispatch requires a full SHA, `PRODUCTION_RELEASE_ENABLED=true`,
+  and equality with the protected `origin/main` tip.
+- Staging and Production workflows use non-cancelling environment concurrency
+  groups. They also require explicit GitHub environment approval/secrets.
+
+## PostgreSQL major-version verification
+
+The hosted Neon project reports PostgreSQL 18. Disposable verification used
+PostgreSQL 18.32-class Docker image `postgres:18` with both:
+
+- a clean 32-migration installation, and
+- an additive minimal synthetic demo population.
+
+The migration reconciliation tests passed on PostgreSQL 18. The existing local
+Compose PostgreSQL 16 database is intentionally unchanged. Aligning future
+fresh local verification and local Compose infrastructure to PostgreSQL 18 is
+recommended, but existing volumes must not be in-place upgraded as part of
+release activation. Introduce the version alignment only with a reviewed,
+explicit local migration/backup plan.
+
+## Final hosted setup checklist
+
+GitHub:
+
+1. Create `staging` and `production` environments.
+2. Add required reviewers to `production`; do not add reviewers to `staging`
+   unless routine release approval is intentionally changed.
+3. Set `PRODUCTION_RELEASE_ENABLED=false` as an environment variable and only
+   change it to `true` through separately authorized activation.
+4. Add the Staging and Production variables/secrets listed above.
+5. Keep workflow permissions at `contents: read`.
+6. Keep required CI status checks and non-fast-forward/deletion protections.
+
+Vercel:
+
+1. Disable Git-triggered Staging and Production deployments.
+2. Keep feature-branch Preview Git deployments enabled.
+3. Configure Preview runtime values on the Preview environment only.
+4. Never place `STAGING_DATABASE_URL` or `PRODUCTION_DATABASE_URL` in Preview,
+   repository variables, or application runtime environment scope.
+5. Confirm the Vercel token can build, deploy, and alias the Staging project.
+
+Neon:
+
+1. Use direct (non-`-pooler`) Staging and Production migration URLs.
+2. Use separate pooled runtime URLs for Vercel application traffic.
+3. Verify project, endpoint, branch, database, and direct host IDs.
+4. Protect Staging and Production branches and retain an approved recovery plan.
+5. Preserve 6-hour or longer restore-history policy appropriate to incident needs.
+
 ## Migration policy
 
 Forward migrations are required for released migration changes. Failed or

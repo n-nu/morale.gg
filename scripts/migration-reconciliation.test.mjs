@@ -6,8 +6,8 @@ import pg from "pg";
 const connectionString = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!connectionString) throw new Error("MIGRATION_TEST_DATABASE_URL is required");
 const target = new URL(connectionString);
-if (target.hostname !== "127.0.0.1" || target.pathname !== "/morale_gg_ci") {
-  throw new Error("Migration tests require the disposable loopback morale_gg_ci database");
+if (target.hostname !== "127.0.0.1" || !["/morale_gg_ci", "/morale_gg_ci18"].includes(target.pathname)) {
+  throw new Error("Migration tests require a disposable loopback morale_gg_ci or morale_gg_ci18 database");
 }
 
 const migration = readFileSync(new URL("../prisma/migrations/20261202190000_reconcile_game_version_metadata/migration.sql", import.meta.url), "utf8");

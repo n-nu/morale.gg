@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   classifyMigration,
+  repositoryMigrationChecksums,
   readMigrationNames,
   verifyDatabaseIdentity,
+  verifyAppliedMigrationChecksums,
+  verifyProtectedReleaseCandidate,
 } from "./release-lifecycle-lib.mjs";
 
 test("identity verification rejects missing and mismatched staging targets", () => {
@@ -12,18 +18,18 @@ test("identity verification rejects missing and mismatched staging targets", () 
     RELEASE_DATABASE_ENDPOINT_ID: "endpoint",
     RELEASE_DATABASE_BRANCH_ID: "branch",
     RELEASE_DATABASE_NAME: "morale_staging",
-    RELEASE_DATABASE_HOST: "ep-example-pooler.us-east-2.aws.neon.tech",
+    RELEASE_DATABASE_HOST: "ep-example.us-east-2.aws.neon.tech",
   };
   assert.equal(verifyDatabaseIdentity(
     "staging",
-    "postgresql://user:pass@ep-example-pooler.us-east-2.aws.neon.tech/morale_staging?sslmode=require",
+    "postgresql://user:pass@ep-example.us-east-2.aws.neon.tech/morale_staging?sslmode=require",
     base,
   ).ok, true);
 
-  assert.equal(verifyDatabaseIdentity("staging", "postgresql://user:pass@ep-example-pooler.us-east-2.aws.neon.tech/morale_staging?sslmode=require", {}).ok, false);
+  assert.equal(verifyDatabaseIdentity("staging", "postgresql://user:pass@ep-example.us-east-2.aws.neon.tech/morale_staging?sslmode=require", {}).ok, false);
   assert.equal(verifyDatabaseIdentity(
     "staging",
-    "postgresql://user:pass@ep-example-pooler.us-east-2.aws.neon.tech/wrong_database?sslmode=require",
+    "postgresql://user:pass@ep-example.us-east-2.aws.neon.tech/wrong_database?sslmode=require",
     base,
   ).ok, false);
 });
@@ -37,6 +43,20 @@ test("local and preview URLs are not accepted as hosted staging targets", () => 
       RELEASE_DATABASE_ENDPOINT_ID: "endpoint",
       RELEASE_DATABASE_BRANCH_ID: "branch",
       RELEASE_DATABASE_NAME: "morale",
+    },
+  ).ok, false);
+});
+
+test("hosted migration URLs reject pooled endpoints", () => {
+  assert.equal(verifyDatabaseIdentity(
+    "staging",
+    "postgresql://user:pass@ep-example-pooler.us-east-2.aws.neon.tech/morale_staging?sslmode=require",
+    {
+      RELEASE_DATABASE_PROJECT_ID: "project",
+      RELEASE_DATABASE_ENDPOINT_ID: "endpoint",
+      RELEASE_DATABASE_BRANCH_ID: "branch",
+      RELEASE_DATABASE_NAME: "morale_staging",
+      RELEASE_DATABASE_HOST: "ep-example-pooler.us-east-2.aws.neon.tech",
     },
   ).ok, false);
 });
@@ -55,4 +75,87 @@ test("migration discovery is deterministic", () => {
   const names = readMigrationNames();
   assert.equal(names.length > 0, true);
   assert.deepEqual(names, [...names].sort());
+});
+
+test("applied checksum verification accepts LF and CRLF and rejects mismatch or missing history", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "release-checksums-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const migrations = join(root, "prisma", "migrations");
+  const migration = join(migrations, "20260101000000_test");
+  mkdirSync(migration, { recursive: true });
+  writeFileSync(join(migration, "migration.sql"), "SELECT 1;\n");
+  const checksums = repositoryMigrationChecksums("20260101000000_test", migrations);
+
+  assert.equal(verifyAppliedMigrationChecksums([{
+    migration_name: "20260101000000_test",
+    checksum: checksums.lf,
+    finished_at: "2026-01-01",
+    rolled_back_at: null,
+  }], "staging", migrations).ok, true);
+
+  assert.equal(verifyAppliedMigrationChecksums([{
+    migration_name: "20260101000000_test",
+    checksum: checksums.crlf,
+    finished_at: "2026-01-01",
+    rolled_back_at: null,
+  }], "staging", migrations).ok, true);
+
+  const mismatched = verifyAppliedMigrationChecksums([{
+    migration_name: "20260101000000_test",
+    checksum: "0".repeat(64),
+    finished_at: "2026-01-01",
+    rolled_back_at: null,
+  }], "staging", migrations);
+  assert.equal(mismatched.ok, false);
+  assert.equal(mismatched.discrepancies[0].reason, "mismatch");
+
+  const missing = verifyAppliedMigrationChecksums([{
+    migration_name: "20260101000001_missing",
+    checksum: "1".repeat(64),
+    finished_at: "2026-01-01",
+    rolled_back_at: null,
+  }], "staging", migrations);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.discrepancies[0].reason, "missing");
+});
+
+test("documented exceptional migration histories remain narrowly scoped", () => {
+  const game = verifyAppliedMigrationChecksums([{
+    migration_name: "20261201120000_game_version_foundation",
+    checksum: "1fa29beee4942e35d7a25fa669ad66d33a81a564a74a6163ca0d6f71410c812f",
+    finished_at: "2026-12-01",
+    rolled_back_at: null,
+  }], "staging");
+  assert.equal(game.ok, true);
+
+  const localEarlier = verifyAppliedMigrationChecksums([{
+    migration_name: "20261201150000_independent_dynamic_stats",
+    checksum: "e150b551d7f2ba49724421e566890b3c9eccdf037b183f529304d3ab1153d9ff",
+    finished_at: "2026-12-01",
+    rolled_back_at: null,
+  }], "local");
+  assert.equal(localEarlier.ok, true);
+
+  const sameChecksumUnexpectedEnvironment = verifyAppliedMigrationChecksums([{
+    migration_name: "20261201150000_independent_dynamic_stats",
+    checksum: "e150b551d7f2ba49724421e566890b3c9eccdf037b183f529304d3ab1153d9ff",
+    finished_at: "2026-12-01",
+    rolled_back_at: null,
+  }], "staging");
+  assert.equal(sameChecksumUnexpectedEnvironment.ok, false);
+});
+
+test("production authorization fails closed and stale commits are rejected", () => {
+  const sha = "a".repeat(40);
+  assert.equal(verifyProtectedReleaseCandidate("production", sha, sha, "false").ok, false);
+  assert.equal(verifyProtectedReleaseCandidate("production", "b".repeat(40), sha, "true").ok, false);
+  assert.equal(verifyProtectedReleaseCandidate("production", sha, sha, "true").ok, true);
+  assert.equal(verifyProtectedReleaseCandidate("staging", "b".repeat(40), sha, "false").ok, false);
+});
+
+test("preview workflows cannot declare hosted migration credentials", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+  assert.doesNotMatch(ci, /STAGING_DATABASE_URL|PRODUCTION_DATABASE_URL/);
+  assert.match(ci, /127\.0\.0\.1:5432\/morale_gg_ci/);
 });
