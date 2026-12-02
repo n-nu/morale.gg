@@ -22,14 +22,14 @@ test("Staging admin bootstrap reaches server authorization without a tester cook
     STAGING_ACCESS_ENABLED: "true",
   });
 
-  for (const path of ["/staging-admin", "/admin/staging"]) {
+  for (const path of ["/staging-admin", "/dev/staging"]) {
     const admin = await middleware(new NextRequest(`https://staging.example${path}`));
     assert.equal(admin.status, 200);
     assert.equal(admin.headers.get("x-middleware-next"), "1");
     assert.equal(admin.headers.get("x-middleware-request-x-staging-public-route"), "true");
   }
 
-  for (const path of ["/", "/players", "/admin", "/admin/staging/child", "/admin/staging-other", "/staging-admin/child", "/staging-admin-other"]) {
+  for (const path of ["/", "/players", "/admin", "/dev/staging/child", "/dev/staging-other", "/staging-admin/child", "/staging-admin-other"]) {
     const response = await middleware(new NextRequest(`https://staging.example${path}`));
     assert.equal(response.status, 307, path);
     assert.equal(
@@ -46,7 +46,7 @@ test("Staging admin bootstrap reaches server authorization without a tester cook
     { APP_ENV: "", VERCEL_ENV: "preview", STAGING_ACCESS_ENABLED: "false" },
   ]) {
     Object.assign(process.env, environment);
-    for (const path of ["/staging-admin", "/admin/staging"]) {
+    for (const path of ["/staging-admin", "/dev/staging"]) {
       const response = await middleware(new NextRequest(`https://example.test${path}`));
       assert.equal(response.status, 404);
       assert.equal(response.headers.has("x-middleware-request-x-staging-public-route"), false);

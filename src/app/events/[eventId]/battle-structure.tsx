@@ -337,8 +337,16 @@ function PlayerResults({ unit }: { unit: EventBattleAtomicUnit }) {
                 robloxUsername: player.robloxUsername,
                 robloxAvatarUrl: player.robloxAvatarUrl,
               }}
-              className="min-w-0 break-words font-medium text-body-soft underline decoration-edge-strong underline-offset-2 hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+              className={`min-w-0 break-words font-medium underline decoration-edge-strong underline-offset-2 hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold ${player.blacklisted || player.invalidated ? "text-red-300" : "text-body-soft"}`}
             />
+            {player.invalidated ? (
+              <span className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-red-300">
+                <span aria-hidden="true" className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-current text-[9px]">i</span>
+                Recorded performance invalidated
+              </span>
+            ) : player.blacklisted ? (
+              <span className="mt-0.5 text-[10px] text-muted">Currently blacklisted by community administration</span>
+            ) : null}
             {player.role ? (
               <span className="text-[10px] text-muted">
                 {player.role === "COMMANDER" ? "Commander" : "Flag Bearer"}

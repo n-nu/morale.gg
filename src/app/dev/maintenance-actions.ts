@@ -28,6 +28,7 @@ export type ReseedDemoDataResult = {
 
 const PAGES_TO_REVALIDATE = [
   "/admin",
+  "/dev",
   "/units",
   "/players",
   "/events",

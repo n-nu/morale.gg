@@ -23,7 +23,7 @@ export default async function AdminRootNationsPage() {
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-10">
       <div>
         <p className="text-xs font-bold uppercase tracking-[0.12em] text-gold">
-          <Link href="/admin" className="hover:underline">Website administration</Link>
+          <Link href="/dev" className="hover:underline">Developer administration</Link>
         </p>
         <h1 className="mt-1 text-2xl font-extrabold text-white">Root Nations</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted">

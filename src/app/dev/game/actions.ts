@@ -36,7 +36,7 @@ export async function createGameVersionAction(data: FormData) {
     effectiveAt: dateValue(data, "effectiveAt"),
     description: text(data, "description"),
   });
-  revalidatePath("/admin/game");
+  revalidatePath("/dev/game");
 }
 
 export async function updateGameVersionAction(
@@ -51,7 +51,7 @@ export async function updateGameVersionAction(
       description: text(data, "description"),
       confirmed: data.get("confirmed") === "true",
     });
-    revalidatePath("/admin/game");
+    revalidatePath("/dev/game");
     return "requiresConfirmation" in result
       ? { ok: false, message: "Review the impact, then confirm this boundary change.", impact: result.impact }
       : { ok: true, message: "Game Update saved." };
@@ -90,5 +90,5 @@ export async function upsertGameStatDefinitionAction(data: FormData) {
     active: data.get("active") !== "false",
     notes: text(data, "notes"),
   });
-  revalidatePath("/admin/game");
+  revalidatePath("/dev/game");
 }
