@@ -142,8 +142,7 @@ model GameStatDefinition {
   key           String
   label         String
   sortOrder     Int @default(0)
-  valueCount    Int @default(1)
-  separator     String?
+  displayGroup  String?
   active        Boolean @default(true)
   notes         String?
   gameVersion   GameVersion @relation(fields: [gameVersionId], references: [id], onDelete: Restrict)
@@ -326,13 +325,12 @@ model AuditStatValue {
   auditId          String
   gameVersionId    String
   statDefinitionId String
-  position         Int
   value            Int
   audit            Audit @relation(fields: [auditId, gameVersionId], references: [id, gameVersionId], onDelete: Restrict)
   statDefinition   GameStatDefinition @relation(fields: [statDefinitionId, gameVersionId], references: [id, gameVersionId], onDelete: Restrict)
 
-  @@id([auditId, statDefinitionId, position])
-  @@index([statDefinitionId, position])
+  @@id([auditId, statDefinitionId])
+  @@index([statDefinitionId])
 }
 
 model AuditPlayerResult {

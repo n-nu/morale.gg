@@ -86,8 +86,7 @@ export async function upsertGameStatDefinitionAction(data: FormData) {
     key: text(data, "key"),
     label: text(data, "label"),
     displayOrder: Number(text(data, "displayOrder")),
-    valueCount: Number(text(data, "valueCount")),
-    separator: text(data, "separator"),
+    displayGroup: text(data, "displayGroup"),
     active: data.get("active") !== "false",
     notes: text(data, "notes"),
   });

@@ -289,7 +289,7 @@ export async function getPlayerProfileStatistics({
     generalSummary: null,
     generalHistory: historyPage([], generalPage),
   };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const selectedEventTimes = (await getCanonicalEventTimes(undefined, version?.id))
     .filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range));
   const selectedEventIds = selectedEventTimes.map(({ eventId }) => eventId);

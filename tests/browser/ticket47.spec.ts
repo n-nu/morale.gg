@@ -25,7 +25,7 @@ test.describe("Public Event Battle Structure", () => {
       await expect(structure.getByText(/Finalized|Results pending/).first()).toBeVisible();
       await expect(structure.getByText("Finalized", { exact: true }).first()).toBeVisible();
       await expect(statistics.getByRole("columnheader", { name: "Player Count" })).toBeVisible();
-      await expect(statistics.getByRole("columnheader", { name: "Stars" })).toBeVisible();
+      await expect(statistics.getByRole("columnheader", { name: "Stars" }).first()).toBeVisible();
       await expect(statistics.getByText("Tickets", { exact: true }).first()).toBeVisible();
       await expect(structure.locator("#battle-attackers")).toHaveAttribute("data-outcome", "winner");
       await expect(structure.locator("#battle-defenders")).toHaveAttribute("data-outcome", "loss");

@@ -10,6 +10,8 @@ export type EffectiveFinalizedAuditObservation = {
   atomicEventUnitId: string;
   eventId: string;
   eventParticipationId: string;
+  eventDurationMinutes: number | null;
+  eventType: string;
   representedUnitId: string;
   atomicUnitName: string | null;
   side: BattlefieldSide | null;
@@ -35,9 +37,7 @@ export type EffectiveFinalizedAuditObservation = {
     key: string;
     label: string;
     sortOrder: number;
-    valueCount: number;
-    separator: string | null;
-    position: number;
+    displayGroup: string | null;
     value: number;
   }>;
 };
@@ -157,7 +157,15 @@ export async function getEffectiveFinalizedAuditObservations(
             name: true,
             side: true,
             isMandatory: true,
-            eventParticipation: { select: { id: true, eventId: true, unitId: true, unit: { select: { name: true } } } },
+            eventParticipation: {
+              select: {
+                id: true,
+                eventId: true,
+                unitId: true,
+                unit: { select: { name: true } },
+                event: { select: { durationMinutes: true, eventType: true } },
+              },
+            },
           },
         },
         playerResults: {
@@ -174,13 +182,12 @@ export async function getEffectiveFinalizedAuditObservations(
         statValues: {
           select: {
             statDefinitionId: true,
-            position: true,
             value: true,
             statDefinition: {
-              select: { key: true, label: true, sortOrder: true, valueCount: true, separator: true },
+              select: { key: true, label: true, sortOrder: true, displayGroup: true },
             },
           },
-          orderBy: [{ statDefinitionId: "asc" }, { position: "asc" }],
+          orderBy: { statDefinitionId: "asc" },
         },
       },
       orderBy: { id: "asc" },
@@ -262,6 +269,8 @@ export async function getEffectiveFinalizedAuditObservations(
         atomicEventUnitId: audit.atomicEventUnitId,
         eventId: audit.atomicEventUnit.eventParticipation.eventId,
         eventParticipationId: audit.atomicEventUnit.eventParticipation.id,
+        eventDurationMinutes: audit.atomicEventUnit.eventParticipation.event?.durationMinutes ?? null,
+        eventType: audit.atomicEventUnit.eventParticipation.event?.eventType ?? "",
         representedUnitId: audit.atomicEventUnit.eventParticipation.unitId,
         atomicUnitName: audit.atomicEventUnit.name,
         side: audit.atomicEventUnit.side,
@@ -287,9 +296,7 @@ export async function getEffectiveFinalizedAuditObservations(
           key: entry.statDefinition.key,
           label: entry.statDefinition.label,
           sortOrder: entry.statDefinition.sortOrder,
-          valueCount: entry.statDefinition.valueCount,
-          separator: entry.statDefinition.separator,
-          position: entry.position,
+          displayGroup: entry.statDefinition.displayGroup,
           value: entry.value,
         })),
       };

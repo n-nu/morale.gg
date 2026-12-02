@@ -99,6 +99,7 @@ test("Event command groups enforce authority and preserve a strict historical tr
   const createGroup = (userId: string, eventId: string, name: string) =>
     createEventCommandGroup(userId, eventId, {
       name,
+      participationId: eventId === event.id ? participation.id : otherParticipation.id,
       representedUnitId: representedUnit.id,
       side: "DEFENDER",
       commanderPlayerId: commanderPlayer.id,
@@ -113,6 +114,7 @@ test("Event command groups enforce authority and preserve a strict historical tr
 
       const renamed = await updateEventCommandGroup(manager.id, corps.id, {
         name: "Field Corps",
+        participationId: participation.id,
         representedUnitId: alternateRepresentedUnit?.id ?? representedUnit.id,
         side: "DEFENDER",
         commanderPlayerId: secondPlayer.id,

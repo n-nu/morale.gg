@@ -10,13 +10,15 @@ import {
 import { getCanonicalEventTimes } from "@/modules/events/server/statistics-source";
 
 import { deriveRatio, type RatioMetric } from "./ratios";
-import { resolvePublicGameVersion } from "@/modules/game-versions/server";
+import { resolvePublicGameVersion, listPublicGameStatDefinitions } from "@/modules/game-versions/server";
 import {
   DEFAULT_STATISTICS_WINDOW,
   getStatisticsWindowRange,
   isEventTimeInStatisticsWindow,
   type StatisticsWindow,
 } from "./windows";
+import { aggregateCanonicalFixedStat } from "./canonical-rate";
+import { aggregateCanonicalDynamicStats } from "./canonical-rate";
 
 const UNIT_TYPES: AuditUnitType[] = ["REGULAR", "RIFLES", "CAVALRY", "ARTILLERY"];
 
@@ -37,6 +39,7 @@ export type GeneralCombatStatistics = {
   totals: Omit<CombatTotals, "playerCount">;
   killDeathRatio: RatioMetric;
   averagesPerAtomicUnit: CombatTotals;
+  canonicalStats?: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }>;
 };
 
 export type GeneralPlayerStatistics = {
@@ -133,18 +136,62 @@ export async function getGeneralStatistics(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<GeneralStatistics> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, players: [] };
   const range = getStatisticsWindowRange(window, now, version ? {
-    start: version.effectiveAt,
+    start: version.startAt,
     end: version.endAt,
   } : undefined);
   const eventTimes = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEvents = new Set(eventTimes.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId));
-  const source = await getEffectiveFinalizedAuditObservations([...selectedEvents], version?.id);
+  const rawSource = await getEffectiveFinalizedAuditObservations([...selectedEvents], version?.id);
+  const source = {
+    ...rawSource,
+    observations: rawSource.observations.filter((observation) => {
+      if (filters.eventType && observation.eventType !== filters.eventType) return false;
+      if (filters.unitType && filters.unitType !== "ALL" && observation.unitType !== filters.unitType) return false;
+      return true;
+    }),
+  };
+  if (filters.eventType || (filters.unitType && filters.unitType !== "ALL")) {
+    const eligibleAtomicIds = new Set(source.observations.map((observation) => observation.atomicEventUnitId));
+    source.commandGroupDescendants = source.commandGroupDescendants.filter((group) =>
+      group.descendantAtomicEventUnitIds.some((atomicId) => eligibleAtomicIds.has(atomicId)),
+    );
+  }
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
+  let players = buildGeneralPlayerStatistics(source, selectedEvents);
+  for (const player of players) {
+    const atomicIds = new Set(
+      rawSource.commandGroupDescendants
+        .filter((group) => group.commanderGamePlayerId === player.gamePlayerId)
+        .flatMap((group) => group.descendantAtomicEventUnitIds),
+    );
+    for (const combat of player.combatByType) {
+      const companyObservations = source.observations.filter((observation) =>
+        atomicIds.has(observation.atomicEventUnitId)
+        && observation.unitType === combat.unitType,
+      );
+      combat.canonicalStats = {
+        tickets: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.tickets == null ? [] : [observation.unitResults.tickets]),
+        flagCaptures: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.flagCaptures == null ? [] : [observation.unitResults.flagCaptures]),
+        stars: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.stars == null ? [] : [observation.unitResults.stars]),
+      };
+      for (const stat of aggregateCanonicalDynamicStats(companyObservations, definitions)) {
+        combat.canonicalStats[`dynamic:${stat.definitionId}`] = stat;
+      }
+    }
+  }
+  if (filters.hideLowSamples === true) {
+    players = players.filter((player) => player.distinctEventsCommanded >= 15);
+  }
   return {
     window,
-    players: buildGeneralPlayerStatistics(source, selectedEvents),
+    players,
   };
 }

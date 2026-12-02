@@ -121,6 +121,19 @@ test("Audit submission persists identity-only Players, results, roles, and immut
           { playerId: existingGamePlayerId, role: "COMMANDER" },
           { playerId: existingGamePlayerId, role: "FLAG_BEARER" },
         ],
+        statValues: [
+          { statDefinitionId: "formation-flags-captured", value: 0 },
+          { statDefinitionId: "formation-flags-lost", value: 0 },
+          { statDefinitionId: "formation-enemies-routed", value: 0 },
+          { statDefinitionId: "formation-times-routed", value: 0 },
+          { statDefinitionId: "formation-overrun-1", value: 0 },
+          { statDefinitionId: "formation-overrun-2", value: 0 },
+          { statDefinitionId: "formation-double", value: 0 },
+          { statDefinitionId: "formation-line", value: 0 },
+          { statDefinitionId: "formation-group", value: 0 },
+          { statDefinitionId: "formation-skirmish", value: 0 },
+          { statDefinitionId: "formation-none", value: 0 },
+        ],
       },
       resolvePlayersByGameIds: resolveVerifiedPlayers,
     });
@@ -168,10 +181,13 @@ test("Audit submission persists identity-only Players, results, roles, and immut
     await prisma.$transaction(async (transaction) => {
       await transaction.$executeRawUnsafe('ALTER TABLE "AuditPlayerResult" DISABLE TRIGGER audit_player_result_final_immutability');
       await transaction.$executeRawUnsafe('ALTER TABLE "AuditRoleAssignment" DISABLE TRIGGER audit_role_assignment_final_immutability');
+      await transaction.$executeRawUnsafe('ALTER TABLE "AuditStatValue" DISABLE TRIGGER audit_stat_value_final_immutability');
       await transaction.$executeRawUnsafe('ALTER TABLE "Audit" DISABLE TRIGGER audit_final_immutability');
       await transaction.auditPlayerResult.deleteMany({ where: { audit: { atomicEventUnitId: atomicUnit.id } } });
       await transaction.auditRoleAssignment.deleteMany({ where: { audit: { atomicEventUnitId: atomicUnit.id } } });
+      await transaction.auditStatValue.deleteMany({ where: { audit: { atomicEventUnitId: atomicUnit.id } } });
       await transaction.audit.deleteMany({ where: { atomicEventUnitId: atomicUnit.id } });
+      await transaction.$executeRawUnsafe('ALTER TABLE "AuditStatValue" ENABLE TRIGGER audit_stat_value_final_immutability');
       await transaction.$executeRawUnsafe('ALTER TABLE "Audit" ENABLE TRIGGER audit_final_immutability');
       await transaction.$executeRawUnsafe('ALTER TABLE "AuditRoleAssignment" ENABLE TRIGGER audit_role_assignment_final_immutability');
       await transaction.$executeRawUnsafe('ALTER TABLE "AuditPlayerResult" ENABLE TRIGGER audit_player_result_final_immutability');

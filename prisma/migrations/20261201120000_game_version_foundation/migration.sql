@@ -65,7 +65,7 @@ VALUES
   ('formation-flags', 'formation-scoring-update', 'flags', 'Flags', 0, 2, ' / ',
    'Neutral layout identity: numeric values 1 and 2. Semantics are not confirmed.'),
   ('formation-routs', 'formation-scoring-update', 'routs', 'Routs', 1, 2, ' / ',
-   'Neutral layout identity: numeric values 1 and 2. Semantics are not confirmed.'),
+   'First Routs observation is others routed; second is self routed.'),
   ('formation-overrun', 'formation-scoring-update', 'overrun', 'Overrun', 2, 2, ' / ',
    'Neutral layout identity: numeric values 1 and 2. Semantics are not confirmed.'),
   ('formation-double', 'formation-scoring-update', 'double', 'Double', 3, 1, NULL,

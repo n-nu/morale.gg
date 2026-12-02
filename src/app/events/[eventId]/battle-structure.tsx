@@ -147,12 +147,8 @@ function formatDynamicStat(
   values: EventBattleDynamicStat[] | undefined,
 ): string {
   const observed = values?.find(({ definitionId }) => definitionId === definition.definitionId);
-  if (!observed || observed.positions.length === 0) return "—";
-  const byPosition = new Map(observed.positions.map(({ position, value }) => [position, value]));
-  const separator = definition.separator?.trim() || " / ";
-  const positions = Array.from({ length: definition.valueCount }, (_, index) => byPosition.get(index));
-  if (positions.some((value) => value === undefined)) return "—";
-  return positions.map((value) => String(value)).join(separator);
+  if (!observed) return "—";
+  return String(observed.value);
 }
 
 function atomicUnitsInGroups(groups: EventBattleGroup[]): EventBattleAtomicUnit[] {

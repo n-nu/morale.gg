@@ -61,14 +61,13 @@ export default async function AdminGamePage() {
             <h4 className="mt-5 text-sm font-bold text-white">Scoreboard definitions</h4>
             <div className="mt-2 overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
-                <thead className="text-xs uppercase text-muted"><tr><th className="px-2 py-2">Label</th><th className="px-2 py-2">Key</th><th className="px-2 py-2">Values</th><th className="px-2 py-2">Separator</th><th className="px-2 py-2">Order</th><th className="px-2 py-2">Active</th></tr></thead>
+                <thead className="text-xs uppercase text-muted"><tr><th className="px-2 py-2">Label</th><th className="px-2 py-2">Key</th><th className="px-2 py-2">Display group</th><th className="px-2 py-2">Order</th><th className="px-2 py-2">Active</th></tr></thead>
                 <tbody>
                   {version.statDefinitions.map((definition) => (
                     <tr key={definition.id} className="border-t border-edge">
                       <td className="px-2 py-2">{definition.label}</td>
                       <td className="px-2 py-2 font-mono text-xs">{definition.key}</td>
-                      <td className="px-2 py-2">{definition.valueCount}</td>
-                      <td className="px-2 py-2">{definition.separator ?? "—"}</td>
+                      <td className="px-2 py-2">{definition.displayGroup ?? "—"}</td>
                       <td className="px-2 py-2">{definition.sortOrder}</td>
                       <td className="px-2 py-2">{definition.active ? "Yes" : "No"}</td>
                     </tr>
@@ -79,13 +78,12 @@ export default async function AdminGamePage() {
 
             <div className="mt-3 space-y-2">
               {version.statDefinitions.map((definition) => (
-                <form key={definition.id} action={upsertGameStatDefinitionAction} className="grid gap-2 rounded border border-edge p-3 sm:grid-cols-[1fr_1fr_80px_100px_90px_100px_auto]">
+                <form key={definition.id} action={upsertGameStatDefinitionAction} className="grid gap-2 rounded border border-edge p-3 sm:grid-cols-[1fr_1fr_120px_90px_100px_auto]">
                   <input type="hidden" name="definitionId" value={definition.id} />
                   <input type="hidden" name="gameVersionId" value={version.id} />
                   <input type="hidden" name="key" value={definition.key} />
                   <label className="text-xs text-muted">Label<input name="label" required defaultValue={definition.label} className="mt-1 w-full rounded border border-edge bg-surface-2 px-2 py-1 text-sm text-foreground" /></label>
-                  <label className="text-xs text-muted">Separator<input name="separator" defaultValue={definition.separator ?? ""} className="mt-1 w-full rounded border border-edge bg-surface-2 px-2 py-1 text-sm text-foreground" /></label>
-                  <label className="text-xs text-muted">Values<input name="valueCount" required type="number" min="1" max="8" defaultValue={definition.valueCount} className="mt-1 w-full rounded border border-edge bg-surface-2 px-2 py-1 text-sm text-foreground" /></label>
+                  <label className="text-xs text-muted">Display group<input name="displayGroup" defaultValue={definition.displayGroup ?? ""} className="mt-1 w-full rounded border border-edge bg-surface-2 px-2 py-1 text-sm text-foreground" /></label>
                   <label className="text-xs text-muted">Order<input name="displayOrder" required type="number" min="0" defaultValue={definition.sortOrder} className="mt-1 w-full rounded border border-edge bg-surface-2 px-2 py-1 text-sm text-foreground" /></label>
                   <label className="text-xs text-muted">Notes<input name="notes" defaultValue={definition.notes ?? ""} className="mt-1 w-full rounded border border-edge bg-surface-2 px-2 py-1 text-sm text-foreground" /></label>
                   <label className="text-xs text-muted">State<select name="active" defaultValue={definition.active ? "true" : "false"} className="mt-1 w-full rounded border border-edge bg-surface-2 px-2 py-1 text-sm text-foreground"><option value="true">Active</option><option value="false">Deprecated</option></select></label>
@@ -98,8 +96,7 @@ export default async function AdminGamePage() {
               <input type="hidden" name="gameVersionId" value={version.id} />
               <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted">Key<input name="key" required pattern="[a-z][a-z0-9_]*" className="rounded border border-edge bg-surface-2 px-3 py-2 text-sm normal-case text-foreground" /></label>
               <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted">Label<input name="label" required className="rounded border border-edge bg-surface-2 px-3 py-2 text-sm normal-case text-foreground" /></label>
-              <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted">Value count<input name="valueCount" required type="number" min="1" max="8" defaultValue="1" className="rounded border border-edge bg-surface-2 px-3 py-2 text-sm normal-case text-foreground" /></label>
-              <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted">Separator<input name="separator" defaultValue="" className="rounded border border-edge bg-surface-2 px-3 py-2 text-sm normal-case text-foreground" /></label>
+              <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted">Display group<input name="displayGroup" defaultValue="" className="rounded border border-edge bg-surface-2 px-3 py-2 text-sm normal-case text-foreground" /></label>
               <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted">Display order<input name="displayOrder" required type="number" min="0" defaultValue={version.statDefinitions.length} className="rounded border border-edge bg-surface-2 px-3 py-2 text-sm normal-case text-foreground" /></label>
               <label className="flex flex-col gap-1 text-xs font-bold uppercase text-muted">Notes<textarea name="notes" rows={2} className="rounded border border-edge bg-surface-2 px-3 py-2 text-sm normal-case text-foreground" /></label>
               <input type="hidden" name="active" value="true" />

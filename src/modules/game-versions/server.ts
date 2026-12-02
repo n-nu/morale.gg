@@ -9,6 +9,7 @@ export type PublicGameVersion = {
   name: string;
   shortLabel: string | null;
   effectiveAt: Date;
+  startAt: Date | null;
   endAt: Date | null;
 };
 
@@ -17,11 +18,12 @@ export async function listPublicGameVersions(): Promise<PublicGameVersion[]> {
     select: { id: true, name: true, shortLabel: true, effectiveAt: true },
     orderBy: { effectiveAt: "asc" },
   });
-  return orderedIntervals(versions).map(({ version, end }) => ({
+  return orderedIntervals(versions).map(({ version, start, end }) => ({
     id: version.id,
     name: version.name,
     shortLabel: version.shortLabel ?? null,
     effectiveAt: version.effectiveAt,
+    startAt: start,
     endAt: end,
   }));
 }
@@ -48,8 +50,8 @@ export async function listPublicGameStatDefinitions(gameVersionId: string) {
       key: true,
       label: true,
       sortOrder: true,
-      valueCount: true,
-      separator: true,
+      displayGroup: true,
+      notes: true,
     },
     orderBy: { sortOrder: "asc" },
   });
@@ -228,8 +230,7 @@ export async function upsertGameStatDefinition(input: {
   key: string;
   label: string;
   displayOrder: number;
-  valueCount: number;
-  separator: string;
+  displayGroup: string;
   active: boolean;
   notes: string;
 }) {
@@ -238,9 +239,6 @@ export async function upsertGameStatDefinition(input: {
   const label = input.label.trim();
   if (!/^[a-z][a-z0-9_]*$/u.test(key)) throw new Error("Stat key must contain only lowercase letters, numbers, and underscores.");
   if (!label) throw new Error("Stat label is required.");
-  if (!Number.isInteger(input.valueCount) || input.valueCount < 1 || input.valueCount > 8) {
-    throw new Error("Value count must be between 1 and 8.");
-  }
   if (!Number.isInteger(input.displayOrder) || input.displayOrder < 0) {
     throw new Error("Display order must be a non-negative integer.");
   }
@@ -250,8 +248,7 @@ export async function upsertGameStatDefinition(input: {
     key,
     label,
     sortOrder: input.displayOrder,
-    valueCount: input.valueCount,
-    separator: input.separator.trim() || null,
+    displayGroup: input.displayGroup.trim() || null,
     active: input.active,
     notes: input.notes.trim() || null,
   };

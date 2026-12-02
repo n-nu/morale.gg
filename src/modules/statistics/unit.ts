@@ -2,11 +2,14 @@ import "server-only";
 
 import type { AuditUnitType } from "@prisma/client";
 
-import { getEffectiveFinalizedAuditObservations } from "@/modules/audits/server/statistics-source";
+import {
+  getEffectiveFinalizedAuditObservations,
+  type EffectiveFinalizedAuditObservation,
+} from "@/modules/audits/server/statistics-source";
 import { getCanonicalEventTimes } from "@/modules/events/server/statistics-source";
 import { prisma } from "@/lib/prisma";
 import { getSubtreeUnitIds } from "@/modules/units/server/statistics-source";
-import { resolvePublicGameVersion } from "@/modules/game-versions/server";
+import { resolvePublicGameVersion, listPublicGameStatDefinitions } from "@/modules/game-versions/server";
 
 import { deriveRatio, type RatioMetric } from "./ratios";
 import {
@@ -15,6 +18,8 @@ import {
   isEventTimeInStatisticsWindow,
   type StatisticsWindow,
 } from "./windows";
+import { aggregateCanonicalFixedStat } from "./canonical-rate";
+import { aggregateCanonicalDynamicStats } from "./canonical-rate";
 
 export type UnitPerformanceTotals = {
   kills: number;
@@ -30,9 +35,11 @@ export type UnitPerformanceTotals = {
 export type UnitPerformanceByType = {
   unitType: AuditUnitType;
   auditCount: number;
+  distinctEvents?: number;
   totals: Omit<UnitPerformanceTotals, "playerCount">;
   averagePerAudit: Omit<UnitPerformanceTotals, "playerCount">;
   killDeathRatio: RatioMetric;
+  canonicalStats?: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }>;
 };
 
 export type DirectUnitPerformance = {
@@ -66,15 +73,48 @@ export type AverageUnitPerformance = {
     unitType: AuditUnitType;
     qualifyingUnits: number;
     averagePerQualifyingUnit: Omit<UnitPerformanceTotals, "playerCount">;
+    canonicalStats?: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }>;
   }>;
 };
 
 type RawObservation = {
+  eventId: string;
   representedUnitId: string;
   unitType: AuditUnitType | null;
   playerResults: Array<{ kills: number; deaths: number; assists: number }>;
   unitResults: { tickets: number | null; flagCaptures: number | null; flagLosses: number | null; stars: number | null };
 };
+
+function attachUnitCanonicalStats(
+  unitTypes: UnitPerformanceByType[],
+  observations: readonly EffectiveFinalizedAuditObservation[],
+  definitions: readonly { id: string; key: string; label: string; sortOrder: number }[] = [],
+): UnitPerformanceByType[] {
+  return unitTypes.map((entry) => {
+    const eligible = observations.filter((observation) => observation.unitType === entry.unitType);
+    const canonicalStats: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }> = {
+      kills: aggregateCanonicalFixedStat(eligible, (observation) =>
+        (observation.playerResults ?? []).map((result) => result.kills)),
+      deaths: aggregateCanonicalFixedStat(eligible, (observation) =>
+        (observation.playerResults ?? []).map((result) => result.deaths)),
+      tickets: aggregateCanonicalFixedStat(eligible, (observation) =>
+        observation.unitResults?.tickets == null ? [] : [observation.unitResults.tickets]),
+      flagCaptures: aggregateCanonicalFixedStat(eligible, (observation) =>
+        observation.unitResults?.flagCaptures == null ? [] : [observation.unitResults.flagCaptures]),
+      flagLosses: aggregateCanonicalFixedStat(eligible, (observation) =>
+        observation.unitResults?.flagLosses == null ? [] : [observation.unitResults.flagLosses]),
+      stars: aggregateCanonicalFixedStat(eligible, (observation) =>
+        observation.unitResults?.stars == null ? [] : [observation.unitResults.stars]),
+    };
+    for (const stat of aggregateCanonicalDynamicStats(eligible, definitions)) {
+      canonicalStats[`dynamic:${stat.definitionId}`] = stat;
+    }
+    return {
+      ...entry,
+      canonicalStats,
+    };
+  });
+}
 
 function emptyTotals(): UnitPerformanceTotals {
   return {
@@ -100,19 +140,20 @@ function addObservationToTotals(totals: UnitPerformanceTotals, observation: RawO
   totals.playerCount += observation.playerResults.length;
 }
 
-function summarizeByType(observations: RawObservation[]): Map<AuditUnitType, { auditCount: number; totals: UnitPerformanceTotals }> {
-  const results = new Map<AuditUnitType, { auditCount: number; totals: UnitPerformanceTotals }>();
+function summarizeByType(observations: RawObservation[]): Map<AuditUnitType, { auditCount: number; eventIds: Set<string>; totals: UnitPerformanceTotals }> {
+  const results = new Map<AuditUnitType, { auditCount: number; eventIds: Set<string>; totals: UnitPerformanceTotals }>();
   for (const observation of observations) {
     if (observation.unitType === null) continue;
-    const aggregate = results.get(observation.unitType) ?? { auditCount: 0, totals: emptyTotals() };
+    const aggregate = results.get(observation.unitType) ?? { auditCount: 0, eventIds: new Set<string>(), totals: emptyTotals() };
     aggregate.auditCount += 1;
+    aggregate.eventIds.add(observation.eventId);
     addObservationToTotals(aggregate.totals, observation);
     results.set(observation.unitType, aggregate);
   }
   return results;
 }
 
-function toPerformanceByType(typeMap: Map<AuditUnitType, { auditCount: number; totals: UnitPerformanceTotals }>): UnitPerformanceByType[] {
+function toPerformanceByType(typeMap: Map<AuditUnitType, { auditCount: number; eventIds: Set<string>; totals: UnitPerformanceTotals }>): UnitPerformanceByType[] {
   return [...typeMap.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([unitType, aggregate]) => {
     const totals = {
       kills: aggregate.totals.kills,
@@ -126,6 +167,7 @@ function toPerformanceByType(typeMap: Map<AuditUnitType, { auditCount: number; t
     return {
       unitType,
       auditCount: aggregate.auditCount,
+      distinctEvents: aggregate.eventIds.size,
       totals,
       averagePerAudit: Object.fromEntries(
         Object.entries(totals).map(([key, value]) => [key, value / aggregate.auditCount]),
@@ -140,10 +182,11 @@ export async function getDirectUnitPerformance(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<DirectUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, unitTypes: [] };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
@@ -153,11 +196,21 @@ export async function getDirectUnitPerformance(
   }
 
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
-  const directObservations = source.observations.filter((observation) => observation.representedUnitId === unitId);
+  const directObservations = source.observations.filter((observation) =>
+    observation.representedUnitId === unitId
+    && (!filters.eventType || observation.eventType === filters.eventType)
+    && (!filters.unitType || filters.unitType === "ALL" || observation.unitType === filters.unitType),
+  );
+  let performance = toPerformanceByType(summarizeByType(directObservations));
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
+  performance = attachUnitCanonicalStats(performance, directObservations, definitions);
+  if (filters.hideLowSamples === true) {
+    performance = performance.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
+  }
   return {
     window,
     unitId,
-    unitTypes: toPerformanceByType(summarizeByType(directObservations)),
+    unitTypes: performance,
   };
 }
 
@@ -169,10 +222,11 @@ export async function getDirectUnitPerformanceForAllUnits(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<DirectUnitPerformanceByUnit> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, units: [] };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
@@ -182,13 +236,19 @@ export async function getDirectUnitPerformanceForAllUnits(
   }
 
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
   const byUnit = new Map<string, { unitName: string; observations: RawObservation[] }>();
   for (const observation of source.observations) {
     const entry = byUnit.get(observation.representedUnitId) ?? { unitName: "", observations: [] };
     if (entry.unitName === "" && observation.representedUnitName.trim() !== "") {
       entry.unitName = observation.representedUnitName.trim();
     }
-    entry.observations.push(observation);
+    if (
+      (!filters.eventType || observation.eventType === filters.eventType)
+      && (!filters.unitType || filters.unitType === "ALL" || observation.unitType === filters.unitType)
+    ) {
+      entry.observations.push(observation);
+    }
     byUnit.set(observation.representedUnitId, entry);
   }
 
@@ -196,11 +256,18 @@ export async function getDirectUnitPerformanceForAllUnits(
     window,
     units: [...byUnit.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([unitId, entry]) => ({
-        unitId,
-        unitName: entry.unitName,
-        unitTypes: toPerformanceByType(summarizeByType(entry.observations)),
-      })),
+      .map(([unitId, entry]) => {
+        let unitTypes = toPerformanceByType(summarizeByType(entry.observations));
+        const effectiveObservations = source.observations.filter((observation) =>
+          observation.representedUnitId === unitId,
+        );
+        unitTypes = attachUnitCanonicalStats(unitTypes, effectiveObservations, definitions);
+        if (filters.hideLowSamples === true) {
+          unitTypes = unitTypes.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
+        }
+        return { unitId, unitName: entry.unitName, unitTypes };
+      })
+      .filter((entry) => entry.unitTypes.length > 0),
   };
 }
 
@@ -210,10 +277,11 @@ export async function getOrganizationalUnitPerformance(
   now: Date = new Date(),
   db = prisma,
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<OrganizationalUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, unitTypes: [] };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
@@ -224,11 +292,21 @@ export async function getOrganizationalUnitPerformance(
 
   const subtree = new Set(await getSubtreeUnitIds(unitId, db));
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
-  const organizationalObservations = source.observations.filter((observation) => subtree.has(observation.representedUnitId));
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
+  const organizationalObservations = source.observations.filter((observation) =>
+    subtree.has(observation.representedUnitId)
+    && (!filters.eventType || observation.eventType === filters.eventType)
+    && (!filters.unitType || filters.unitType === "ALL" || observation.unitType === filters.unitType),
+  );
+  let organizationalTypes = toPerformanceByType(summarizeByType(organizationalObservations));
+  organizationalTypes = attachUnitCanonicalStats(organizationalTypes, organizationalObservations, definitions);
+  if (filters.hideLowSamples === true) {
+    organizationalTypes = organizationalTypes.filter((entry) => (entry.distinctEvents ?? 0) >= 15);
+  }
   return {
     window,
     unitId,
-    unitTypes: toPerformanceByType(summarizeByType(organizationalObservations)),
+    unitTypes: organizationalTypes,
   };
 }
 
@@ -238,10 +316,11 @@ export async function getAverageUnitPerformance(
   now: Date = new Date(),
   db = prisma,
   gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<AverageUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, qualifyingUnitCount: 0, unitTypes: [] };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
@@ -252,10 +331,16 @@ export async function getAverageUnitPerformance(
 
   const subtree = new Set(await getSubtreeUnitIds(unitId, db));
   const source = await getEffectiveFinalizedAuditObservations([...selectedEventIds], version?.id);
+  const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
   const qualifyingByType = new Map<AuditUnitType, Map<string, UnitPerformanceTotals>>();
 
   for (const observation of source.observations) {
-    if (!subtree.has(observation.representedUnitId) || observation.unitType === null) continue;
+    if (
+      !subtree.has(observation.representedUnitId)
+      || observation.unitType === null
+      || (filters.eventType && observation.eventType !== filters.eventType)
+      || (filters.unitType && filters.unitType !== "ALL" && observation.unitType !== filters.unitType)
+    ) continue;
     const perUnit = qualifyingByType.get(observation.unitType) ?? new Map<string, UnitPerformanceTotals>();
     const aggregate = perUnit.get(observation.representedUnitId) ?? emptyTotals();
     addObservationToTotals(aggregate, observation);
@@ -276,6 +361,20 @@ export async function getAverageUnitPerformance(
       return sum;
     }, emptyTotals());
 
+    const eligibleObservations = source.observations.filter((observation) =>
+      subtree.has(observation.representedUnitId)
+      && observation.unitType === unitType
+      && (!filters.eventType || observation.eventType === filters.eventType),
+    );
+    const canonicalStats: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }> = {
+      kills: aggregateCanonicalFixedStat(eligibleObservations, (observation) =>
+        (observation.playerResults ?? []).map((player) => player.kills)),
+      tickets: aggregateCanonicalFixedStat(eligibleObservations, (observation) =>
+        observation.unitResults?.tickets == null ? [] : [observation.unitResults.tickets]),
+    };
+    for (const stat of aggregateCanonicalDynamicStats(eligibleObservations, definitions)) {
+      canonicalStats[`dynamic:${stat.definitionId}`] = stat;
+    }
     return {
       unitType,
       qualifyingUnits,
@@ -288,6 +387,7 @@ export async function getAverageUnitPerformance(
         flagLosses: totals.flagLosses / qualifyingUnits,
         stars: totals.stars / qualifyingUnits,
       },
+      canonicalStats,
     };
   });
 

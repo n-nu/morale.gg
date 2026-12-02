@@ -170,6 +170,21 @@ Wait for all database integration tests to finish before browser mutation tests.
 The dev server uses webpack here to permit a comparison if the local Turbopack
 worker fails; it is not a change to the application's default bundler.
 
+For the Legacy Leaderboard regression, keep the isolated QA server and database
+running, then in a second terminal use the same QA `DATABASE_URL` and run:
+
+```powershell
+$env:LEGACY_BROWSER_BASE_URL='http://127.0.0.1:3100'
+node --conditions=react-server --import=tsx --test src/modules/statistics/legacy-leaderboard.integration.test.ts
+```
+
+This creates and removes synthetic Legacy and Formation fixtures, exercises all
+four readers and the browser, and checks duration scaling and the 14/15-Event
+boundary. Without `LEGACY_BROWSER_BASE_URL`, the database checks still run but
+the embedded browser checks do not. Missing or invalid Event durations cannot
+produce canonical rates: recover confirmed durations from authoritative records
+through an approved data correction, or retain missing rates; do not infer them.
+
 After stopping the dev server, in the configured terminal:
 
 ```powershell

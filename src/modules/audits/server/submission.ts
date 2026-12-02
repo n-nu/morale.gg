@@ -25,7 +25,6 @@ export type AuditRoleInput = {
 
 export type AuditStatValueInput = {
   statDefinitionId: string;
-  position: number;
   value: number;
 };
 
@@ -304,11 +303,11 @@ export async function submitAudit(
 
   const gameVersionId = audit.gameVersionId ||
     audit.atomicEventUnit.eventParticipation.event?.gameVersionId;
-  let definitions: Array<{ id: string; valueCount: number; key: string }> = [];
+  let definitions: Array<{ id: string; key: string }> = [];
   if (gameVersionId && prisma.gameStatDefinition) {
     definitions = await prisma.gameStatDefinition.findMany({
       where: { gameVersionId, active: true },
-      select: { id: true, valueCount: true, key: true },
+      select: { id: true, key: true },
       orderBy: { sortOrder: "asc" },
     });
   }
@@ -317,25 +316,24 @@ export async function submitAudit(
     const definitionById = new Map(definitions.map((definition) => [definition.id, definition]));
     const seen = new Set<string>();
     for (const entry of statValues) {
-      if (!Number.isSafeInteger(entry.position) || entry.position < 0) {
-        throw new AuditSubmissionError("Audit stat positions must be valid non-negative integers.");
-      }
       const definition = definitionById.get(entry.statDefinitionId);
       if (!definition) {
         throw new AuditSubmissionError("Audit stat values must use definitions from the Event's Game Update.");
-      }
-      if (entry.position >= definition.valueCount) {
-        throw new AuditSubmissionError(`Invalid value position for ${definition.key}.`);
       }
       normalizeInteger(entry.value, definition.key);
       if (!Number.isSafeInteger(entry.value) || entry.value > 2147483647) {
         throw new AuditSubmissionError(`${definition.key} must fit the existing database integer range.`);
       }
-      const slot = `${entry.statDefinitionId}:${entry.position}`;
-      if (seen.has(slot)) {
+      if (seen.has(entry.statDefinitionId)) {
         throw new AuditSubmissionError("Duplicate Audit stat values are not allowed.");
       }
-      seen.add(slot);
+      seen.add(entry.statDefinitionId);
+    }
+    const missing = definitions.filter((definition) => !seen.has(definition.id));
+    if (missing.length > 0) {
+      throw new AuditSubmissionError(
+        `Missing required Audit statistic${missing.length === 1 ? "" : "s"}: ${missing.map((definition) => definition.key).join(", ")}.`,
+      );
     }
   } else if (statValues.length > 0) {
     throw new AuditSubmissionError("This Game Update has no dynamic scoreboard definitions.");
@@ -394,7 +392,6 @@ export async function submitAudit(
           auditId,
           gameVersionId,
           statDefinitionId: entry.statDefinitionId,
-          position: entry.position,
           value: entry.value,
         })),
       });

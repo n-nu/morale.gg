@@ -9,8 +9,15 @@ import {
 } from "@/modules/statistics/leaderboard-model";
 import { LeaderboardView } from "@/modules/statistics/leaderboard-presentation";
 import { StatisticsErrorState, resolveStatisticsWindow } from "@/modules/statistics/presentation";
-import { GameVersionSelector, StatisticsWindowSelector } from "@/modules/statistics/window-selector";
+import {
+  GameVersionSelector,
+  LowSampleToggle,
+  StandardizedDurationSlider,
+  StatisticsWindowSelector,
+  EventTypeSelector,
+} from "@/modules/statistics/window-selector";
 import { listPublicGameVersions, resolvePublicGameVersion } from "@/modules/game-versions/server";
+import { EVENT_TYPE_NAMES } from "@/modules/events/presentation";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -40,7 +47,11 @@ export default async function LeaderboardPage({
 
   let data: LeaderboardData | null = null;
   try {
-    data = await getLeaderboard(query.board, window, now, selectedVersion?.id);
+    data = await getLeaderboard(query.board, window, now, selectedVersion?.id, {
+      eventType: query.eventType,
+      unitType: query.unitType ?? undefined,
+      hideLowSamples: query.hideLowSamples !== false,
+    });
   } catch {
     data = null;
   }
@@ -60,6 +71,9 @@ export default async function LeaderboardPage({
           <div className="flex flex-wrap items-end gap-3">
             <GameVersionSelector versions={versions} value={selectedVersion?.id ?? null} />
             <StatisticsWindowSelector value={window} />
+            <EventTypeSelector value={query.eventType} eventTypes={EVENT_TYPE_NAMES} />
+            <StandardizedDurationSlider value={query.standardizedMinutes ?? 1} />
+            <LowSampleToggle hideLowSamples={query.hideLowSamples !== false} />
           </div>
         }
       />

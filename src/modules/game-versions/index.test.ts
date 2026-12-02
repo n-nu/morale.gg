@@ -48,9 +48,10 @@ test("range intersection clips without merging adjacent ranges", () => {
   assert.equal(intersectRanges({ start, end: current.effectiveAt }, { start: current.effectiveAt, end: null }), null);
 });
 
-test("dynamic stat values must fit the configured count and database integer", () => {
-  validateStatValues({ valueCount: 2 }, [0, -4]);
-  assert.throws(() => validateStatValues({ valueCount: 2 }, [1]));
-  assert.throws(() => validateStatValues({ valueCount: 1 }, [1.5]));
-  assert.throws(() => validateStatValues({ valueCount: 1 }, [2147483648]));
+test("independent dynamic stat values fit the database integer", () => {
+  assert.throws(() => validateStatValues({ key: "test" }, [0, -4]));
+  assert.doesNotThrow(() => validateStatValues({ key: "test" }, [1]));
+  assert.throws(() => validateStatValues({ key: "test" }, [1.5]));
+  assert.doesNotThrow(() => validateStatValues({ key: "test" }, [0]));
+  assert.throws(() => validateStatValues({ key: "test" }, [2147483648]));
 });

@@ -2,6 +2,43 @@
 
 ## 2026-12-01 (game update versioning)
 
+- Change: Fixed Legacy Leaderboard low-sample toggling and cross-branch
+  eligibility, honored the first Game Update's unbounded historical interval,
+  and corrected the duration slider's displayed value.
+- Invariants: Missing or invalid battle durations remain unavailable for
+  canonical rates; no historical observations or durations are synthesized.
+
+- Change: Completed fixed and dynamic canonical reader integration, corrected
+  All Unit Types to reconstruct underlying observations, and added canonical
+  percentile infrastructure and 15-Event eligibility consistency.
+- Reason: Resolve remaining PR #53 statistical inconsistencies and ensure fixed
+  cumulative values no longer compete using raw pooled totals.
+- Invariants: Equal-weight Event rates, average Company output within Events,
+  raw Audits remain unchanged, and the standardized slider is presentation-only.
+- Records: BCR-20261201-015 and ADR-20261201-012.
+
+- Change: Completed canonical statistical integration, dynamic Leaderboard
+  aggregation, Event/Unit filtering, 15-Event eligibility, and client-side
+  standardized-duration presentation. Routs meanings are now documented:
+  Enemies Routed represents others routed and Times Routed represents self
+  routed.
+- Reason: Finish end-to-end version-aware performance aggregation without
+  changing raw Audits or introducing combined command output.
+- Invariants: Equal-weight Event rates, average Company output per Event,
+  missing observations remain missing, and the slider does not alter rankings.
+- Records: BCR-20261201-015 and ADR-20261201-012.
+
+- Change: Refined dynamic scoreboard statistics into independent numeric
+  observations, added canonical equal-weight per-Event per-minute rate helpers,
+  enforced all active Audit observations at finalization, and added
+  standardized-duration and low-sample controls to the Leaderboard.
+- Reason: Remove composite value-count/separator storage and establish a shared
+  duration-normalized methodology without changing raw observations.
+- Invariants: Missing observations remain missing; explicit zero is valid;
+  invalid or missing battle durations are excluded; the slider scales display
+  equivalents only and never changes ranking populations.
+- Records: BCR-20261201-015 and ADR-20261201-012.
+
 - Change: Added the Game Update version foundation, normalized version-specific
   scoreboard definitions and Audit values, Legacy/current bootstrap, admin
   `/admin/game` configuration, update-aware Audit entry, and centralized
@@ -10,8 +47,10 @@
   Audit interpretation, and let future scoreboard additions avoid schema
   migration for every stat column.
 - Invariants: Tickets remain manually entered and independent; dynamic values
-  are primitive numeric observations; slash separators are presentation-only;
-  Routs, Overrun, and formation meanings remain unconfirmed.
+  are primitive numeric observations; slash separators are presentation-only.
+  Enemies Routed and Times Routed describe others and self routed respectively;
+  Overrun meanings remain unconfirmed. Formation observations are Tickets
+  collected from enemies in the respective formations.
 - Records: BCR-20261201-015 and ADR-20261201-012.
 
 ## 2026-12-01 (admin improvements)
