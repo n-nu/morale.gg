@@ -9,18 +9,22 @@ Do not reset a populated database to silence a checksum warning. Before any
 release, compare applied history, pending migrations, schema, constraints, and
 trigger state; `prisma migrate deploy` success is not a drift or checksum audit.
 
-`CI / Migration immutability` compares the PR against its base and also checks
-files present in either release branch. The base comparison prevents deletions;
+The migration check in `CI / Quality` compares the PR against its base and also
+checks files present in either release branch. The base comparison prevents deletions;
 the additional comparisons protect files shared with the other release branch
 without requiring a hotfix to include all of that branch's migrations. Files
 may be added only in new migration directories. The checker normally runs from
 the protected base (or Staging for an older base), not the PR's version.
 Bootstrap of the checker itself necessarily uses the PR's version.
 
-Configure branch protection or rulesets to require this check, require review
+Configure branch protection or rulesets to require `CI / Quality`, require review
 for changes to the CI workflow and checker, and prevent direct pushes to both
 release branches. Repository code alone cannot enforce those settings or stop
 an authorized workflow change from bypassing the check.
+As observed on 2026-12-02, the active Main and Staging rulesets require
+`CI / Quality`, `CI / Test`, and `CI / Build`, but no approving reviews.
+An administrator should require appropriate review for workflow and checker
+changes; the repository alone cannot make the check tamper-proof.
 
 The only built-in exception is the exact restoration below, identified by
 path and both Git blob IDs. It accepts no other edit and does not permit the

@@ -18,10 +18,13 @@ permissions:
   contents: read
 
 jobs:
-  migration-immutability:
-    if: github.event_name == 'pull_request'
-    name: CI / Migration immutability
+  quality:
+    name: CI / Quality
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://morale_gg:ci-only-password@127.0.0.1:5432/morale_gg_ci?schema=public
+      AUTH_SECRET: ci-only-local-verification-secret
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,8 +32,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: npm
       - run: node --test scripts/check-migration-immutability.test.mjs
+        if: github.event_name == 'pull_request'
       - name: Check committed migrations
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -46,20 +52,6 @@ jobs:
           # A release branch may have migrations absent from the PR's base.
           node "$RUNNER_TEMP/check-migrations.mjs" origin/staging HEAD --allow-missing
           node "$RUNNER_TEMP/check-migrations.mjs" origin/main HEAD --allow-missing
-
-  quality:
-    name: CI / Quality
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      DATABASE_URL: postgresql://morale_gg:ci-only-password@127.0.0.1:5432/morale_gg_ci?schema=public
-      AUTH_SECRET: ci-only-local-verification-secret
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
       - run: npm ci
       - run: npm run db:validate
       - run: npm run db:generate
