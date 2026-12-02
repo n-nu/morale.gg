@@ -121,7 +121,7 @@ export async function getCommanderStatistics(
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, players: [] };
   const range = getStatisticsWindowRange(window, now, version ? {
-    start: version.effectiveAt,
+    start: version.startAt,
     end: version.endAt,
   } : undefined);
   const eventTimes = await getCanonicalEventTimes(undefined, version?.id);

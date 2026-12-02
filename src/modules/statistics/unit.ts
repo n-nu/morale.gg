@@ -186,7 +186,7 @@ export async function getDirectUnitPerformance(
 ): Promise<DirectUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, unitTypes: [] };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
@@ -226,7 +226,7 @@ export async function getDirectUnitPerformanceForAllUnits(
 ): Promise<DirectUnitPerformanceByUnit> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, units: [] };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
@@ -281,7 +281,7 @@ export async function getOrganizationalUnitPerformance(
 ): Promise<OrganizationalUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, unitTypes: [] };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),
@@ -320,7 +320,7 @@ export async function getAverageUnitPerformance(
 ): Promise<AverageUnitPerformance> {
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, unitId, qualifyingUnitCount: 0, unitTypes: [] };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const eventTimeRows = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEventIds = new Set(
     eventTimeRows.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId),

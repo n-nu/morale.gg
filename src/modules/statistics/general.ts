@@ -141,7 +141,7 @@ export async function getGeneralStatistics(
   const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
   if (gameVersionId && !version) return { window, players: [] };
   const range = getStatisticsWindowRange(window, now, version ? {
-    start: version.effectiveAt,
+    start: version.startAt,
     end: version.endAt,
   } : undefined);
   const eventTimes = await getCanonicalEventTimes(undefined, version?.id);
@@ -155,6 +155,12 @@ export async function getGeneralStatistics(
       return true;
     }),
   };
+  if (filters.eventType || (filters.unitType && filters.unitType !== "ALL")) {
+    const eligibleAtomicIds = new Set(source.observations.map((observation) => observation.atomicEventUnitId));
+    source.commandGroupDescendants = source.commandGroupDescendants.filter((group) =>
+      group.descendantAtomicEventUnitIds.some((atomicId) => eligibleAtomicIds.has(atomicId)),
+    );
+  }
   const definitions = version ? await listPublicGameStatDefinitions(version.id) : [];
   let players = buildGeneralPlayerStatistics(source, selectedEvents);
   for (const player of players) {

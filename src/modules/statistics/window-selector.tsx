@@ -108,7 +108,7 @@ export function StandardizedDurationSlider({
   return (
     <label className="flex min-w-64 flex-col gap-1">
       <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-faint">
-        Standardized Battle Duration: <strong className="text-foreground">{value} min</strong>
+        Standardized Battle Duration: <strong className="text-foreground">{selected} min</strong>
       </span>
       <input
         type="range"
@@ -132,6 +132,7 @@ export function LowSampleToggle({
 }: {
   hideLowSamples?: boolean;
 }) {
+  const router = useRouter();
   const pathname = usePathname() || "/";
   const searchParams = useSearchParams();
   const [checked, setChecked] = useState(hideLowSamples);
@@ -141,7 +142,7 @@ export function LowSampleToggle({
     const next = new URLSearchParams(searchParams.toString());
     if (checked) next.delete("low");
     else next.set("low", "show");
-    window.history.replaceState(null, "", `${pathname}?${next.toString()}`);
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
     window.dispatchEvent(new CustomEvent("morale-low-samples", { detail: checked }));
   };
 

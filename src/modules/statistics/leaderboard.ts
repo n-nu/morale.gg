@@ -174,7 +174,7 @@ async function getFilteredLeaderboardObservations(
     return { observations: [], rankerAggregates: [], commandGroupDescendants: [] };
   }
   const range = getStatisticsWindowRange(window, now, version ? {
-    start: version.effectiveAt,
+    start: version.startAt,
     end: version.endAt,
   } : undefined);
   const eventTimes = await getCanonicalEventTimes(undefined, version?.id);
@@ -323,7 +323,10 @@ export async function getLeaderboard(
   gameVersionId?: string,
   filters: LeaderboardFilters = {},
 ): Promise<LeaderboardData> {
-  const partitions = await BOARD_READERS[board](window, now, gameVersionId, filters);
+  const partitions = await BOARD_READERS[board](window, now, gameVersionId, {
+    ...filters,
+    hideLowSamples: false,
+  });
   let dynamicDefinitions: Array<{ id: string; key: string; label: string; sortOrder: number }> = [];
   const source = await getFilteredLeaderboardObservations(window, now, gameVersionId, filters.eventType);
   const observations = source.observations;

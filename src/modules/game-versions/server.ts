@@ -9,6 +9,7 @@ export type PublicGameVersion = {
   name: string;
   shortLabel: string | null;
   effectiveAt: Date;
+  startAt: Date | null;
   endAt: Date | null;
 };
 
@@ -17,11 +18,12 @@ export async function listPublicGameVersions(): Promise<PublicGameVersion[]> {
     select: { id: true, name: true, shortLabel: true, effectiveAt: true },
     orderBy: { effectiveAt: "asc" },
   });
-  return orderedIntervals(versions).map(({ version, end }) => ({
+  return orderedIntervals(versions).map(({ version, start, end }) => ({
     id: version.id,
     name: version.name,
     shortLabel: version.shortLabel ?? null,
     effectiveAt: version.effectiveAt,
+    startAt: start,
     endAt: end,
   }));
 }

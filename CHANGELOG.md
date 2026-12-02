@@ -2,6 +2,12 @@
 
 ## 2026-12-01 (game update versioning)
 
+- Change: Fixed Legacy Leaderboard low-sample toggling and cross-branch
+  eligibility, honored the first Game Update's unbounded historical interval,
+  and corrected the duration slider's displayed value.
+- Invariants: Missing or invalid battle durations remain unavailable for
+  canonical rates; no historical observations or durations are synthesized.
+
 - Change: Completed fixed and dynamic canonical reader integration, corrected
   All Unit Types to reconstruct underlying observations, and added canonical
   percentile infrastructure and 15-Event eligibility consistency.
@@ -41,8 +47,10 @@
   Audit interpretation, and let future scoreboard additions avoid schema
   migration for every stat column.
 - Invariants: Tickets remain manually entered and independent; dynamic values
-  are primitive numeric observations; slash separators are presentation-only;
-  Routs, Overrun, and formation meanings remain unconfirmed.
+  are primitive numeric observations; slash separators are presentation-only.
+  Enemies Routed and Times Routed describe others and self routed respectively;
+  Overrun meanings remain unconfirmed. Formation observations are Tickets
+  collected from enemies in the respective formations.
 - Records: BCR-20261201-015 and ADR-20261201-012.
 
 ## 2026-12-01 (admin improvements)

@@ -124,7 +124,7 @@ export async function getAttendanceSummaryForPlayerUnit({
     percentage: null,
     noResolvedData: true,
   };
-  const range = getStatisticsWindowRange(window, now, version ? { start: version.effectiveAt, end: version.endAt } : undefined);
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
   const canonicalEvents = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEvents = canonicalEvents.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range));
 
