@@ -112,6 +112,8 @@ jobs:
         run: node scripts/vercel-release-checks.mjs verify-project-link
       - name: Verify runtime target and migration credential separation
         run: node scripts/verify-vercel-runtime-env.mjs .vercel/.env.preview.local
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
       - name: Validate migration configuration
         if: ${{ github.event_name == 'push' || inputs.operation == 'release' }}

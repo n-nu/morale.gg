@@ -6,6 +6,7 @@ import {
   verifyVercelProject,
   verifyVercelProjectDomain,
   verifyVercelProjectLink,
+  fetchVercelPreviewBranchEnvironment,
   verifyVercelRuntimeEnvironment,
 } from "./vercel-release-checks.mjs";
 
@@ -45,6 +46,103 @@ test("pulled project link owner must match the verified personal project owner",
   assert.throws(
     () => verifyVercelProjectLink({ projectId: "prj_test", orgId: "team_other" }, "prj_test", "user_test"),
     /project link/,
+  );
+});
+
+test("Staging runtime config reads only decrypted Staging Preview branch variables", async () => {
+  let requestUrl;
+  const environment = await fetchVercelPreviewBranchEnvironment({
+    token: "test-token",
+    projectId: "prj_test",
+    accountId: "team_test",
+    fetchImpl: async (url, options) => {
+      requestUrl = url;
+      assert.equal(options.headers.Authorization, "Bearer test-token");
+      return {
+        ok: true,
+        json: async () => ({
+          envs: [
+            {
+              key: "DATABASE_URL",
+              value: "postgresql://runtime:secret@ep-staging-pooler.c-15.us-east-1.aws.neon.tech/neondb",
+              target: ["preview"],
+              gitBranch: "staging",
+              decrypted: true,
+            },
+            { key: "APP_ENV", value: "staging", target: ["preview"], gitBranch: "staging" },
+          ],
+          pagination: { next: null },
+        }),
+      };
+    },
+  });
+
+  assert.equal(requestUrl.pathname, "/v10/projects/prj_test/env");
+  assert.equal(requestUrl.searchParams.get("gitBranch"), "staging");
+  assert.equal(requestUrl.searchParams.get("decrypt"), "true");
+  assert.equal(requestUrl.searchParams.get("teamId"), "team_test");
+  assert.equal(environment.APP_ENV, "staging");
+  assert.match(environment.DATABASE_URL, /ep-staging-pooler/);
+  assert.equal(Object.keys(environment).length, 2);
+});
+
+test("Staging runtime config fails closed without leaking API secrets", async () => {
+  await assert.rejects(
+    fetchVercelPreviewBranchEnvironment({
+      token: "test-token",
+      projectId: "prj_test",
+      accountId: "team_test",
+      fetchImpl: async () => ({ ok: false, status: 403 }),
+    }),
+    (error) => {
+      assert.match(error.message, /HTTP 403/);
+      assert.equal(error.message.includes("test-token"), false);
+      return true;
+    },
+  );
+  await assert.rejects(
+    fetchVercelPreviewBranchEnvironment({
+      token: "test-token",
+      projectId: "prj_test",
+      accountId: "team_test",
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          envs: [{ key: "DATABASE_URL", value: "unrelated-secret", target: ["production"], gitBranch: null }],
+          pagination: { next: null },
+        }),
+      }),
+    }),
+    (error) => {
+      assert.match(error.message, /outside the Staging branch filter/);
+      assert.equal(error.message.includes("unrelated-secret"), false);
+      return true;
+    },
+  );
+  await assert.rejects(
+    fetchVercelPreviewBranchEnvironment({
+      token: "test-token",
+      projectId: "prj_test",
+      accountId: "team_test",
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          envs: [{
+            key: "DATABASE_URL",
+            value: "unreadable-secret-value",
+            target: ["preview"],
+            gitBranch: "staging",
+            decrypted: false,
+          }],
+          pagination: { next: null },
+        }),
+      }),
+    }),
+    (error) => {
+      assert.match(error.message, /did not decrypt/);
+      assert.equal(error.message.includes("unreadable-secret-value"), false);
+      return true;
+    },
   );
 });
 

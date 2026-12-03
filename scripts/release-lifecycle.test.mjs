@@ -397,6 +397,7 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.match(workflow.slice(vercelPull, projectLink), /VERCEL_ORG_ID: \$\{\{ needs\.verify-project-domain\.outputs\.account_id \}\}/);
   assert.match(migrationJob, /node scripts\/vercel-release-checks\.mjs verify-project-link/);
   assert.match(migrationJob, /node scripts\/verify-vercel-runtime-env\.mjs \.vercel\/\.env\.preview\.local/);
+  assert.match(migrationJob, /name: Verify runtime target and migration credential separation[\s\S]*VERCEL_TOKEN: \$\{\{ secrets\.VERCEL_TOKEN \}\}/);
   assert.ok(vercelPull >= 0 && vercelPull < projectLink && projectLink < runtimeCheck && runtimeCheck < vercelBuild);
   assert.ok(migrationStatus < vercelBuild && deploymentCheck > vercelBuild);
   assert.match(workflow, /STAGING_RELEASE_ENABLED/);

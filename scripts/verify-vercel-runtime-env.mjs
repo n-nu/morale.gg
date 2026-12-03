@@ -1,5 +1,8 @@
 import process from "node:process";
-import { verifyVercelRuntimeEnvironment } from "./vercel-release-checks.mjs";
+import {
+  fetchVercelPreviewBranchEnvironment,
+  verifyVercelRuntimeEnvironment,
+} from "./vercel-release-checks.mjs";
 
 const [envPath] = process.argv.slice(2);
 if (!envPath) throw new Error("Usage: node scripts/verify-vercel-runtime-env.mjs <vercel-env-file>");
@@ -12,9 +15,21 @@ try {
 
 const expectedHost = process.env.STAGING_NEON_DATABASE_HOST;
 const expectedDatabase = process.env.STAGING_NEON_DATABASE_NAME;
-if (!expectedHost || !expectedDatabase) {
-  throw new Error("Expected Staging database identity is missing");
+const token = process.env.VERCEL_TOKEN;
+const projectId = process.env.VERCEL_PROJECT_ID;
+const accountId = process.env.VERCEL_ACCOUNT_ID;
+if (!expectedHost || !expectedDatabase || !token || !projectId || !accountId) {
+  throw new Error("Expected Staging database or Vercel project identity is missing");
 }
 
-verifyVercelRuntimeEnvironment(process.env, expectedHost, expectedDatabase);
-console.log("Pulled Vercel Staging runtime target is pooled, isolated, and uses the runtime role.");
+const branchEnvironment = await fetchVercelPreviewBranchEnvironment({
+  token,
+  projectId,
+  accountId,
+});
+verifyVercelRuntimeEnvironment(
+  { ...process.env, ...branchEnvironment },
+  expectedHost,
+  expectedDatabase,
+);
+console.log("Vercel Staging branch runtime configuration matches the expected Neon Staging identity.");
