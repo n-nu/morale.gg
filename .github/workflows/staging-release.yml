@@ -45,10 +45,6 @@ jobs:
       - run: npm run db:generate
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-      - name: Inspect Prisma migration status
-        run: npx prisma migrate status
-        env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Preflight migration target
         run: node scripts/release-lifecycle.mjs preflight staging
         env:

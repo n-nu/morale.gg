@@ -360,14 +360,15 @@ test("staging smoke and commit verification precede alias activation", async () 
   const smokeJob = workflow.slice(smokeJobStart, activateJobStart);
   const activateJob = workflow.slice(activateJobStart);
   const smoke = workflow.indexOf("Smoke-test the unaliased Staging deployment");
-  const migrationStatus = workflow.indexOf("name: Inspect Prisma migration status");
   const migrationPreflight = workflow.indexOf("name: Preflight migration target");
   const migrationDeploy = workflow.indexOf("name: Deploy pending migrations");
+  const migrationStatus = workflow.indexOf("name: Verify migration status");
   const commitCheck = activateJob.indexOf('node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"');
   const activation = workflow.indexOf("npx vercel@latest alias set");
 
-  assert.ok(migrationStatus >= 0 && migrationStatus < migrationPreflight);
-  assert.ok(migrationPreflight < migrationDeploy);
+  assert.ok(migrationPreflight >= 0 && migrationPreflight < migrationDeploy);
+  assert.ok(migrationDeploy < migrationStatus);
+  assert.doesNotMatch(workflow.slice(0, migrationDeploy), /npx prisma migrate status/);
   assert.ok(workflow.includes("--git-branch=staging"));
   assert.match(smokeJob, /id-token:\s*write/);
   assert.doesNotMatch(workflow.slice(0, smokeJobStart), /id-token:\s*write/);
