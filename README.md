@@ -239,7 +239,8 @@ Pull requests targeting `main` or `staging` and pushes to either branch run
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 The workflow provides three stable checks:
 
-- `CI / Quality`: npm install, Prisma validate/generate, lint, and type-check
+- `CI / Quality`: migration immutability checks for PRs, npm install, Prisma
+  validate/generate, lint, and type-check; see [migration policy](docs/MIGRATION_HISTORY.md)
 - `CI / Test`: npm install, Prisma validate/generate, migration deploy/status,
   an isolated PostgreSQL 16 database, demo fixture setup, and the automated suite
 - `CI / Build`: npm install, Prisma Client generation, and the Next.js production build

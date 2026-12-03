@@ -1,0 +1,87 @@
+name: Production release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: "Exact immutable commit SHA to release"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Migrate and activate Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    env:
+      DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+      RELEASE_DATABASE_PROJECT_ID: ${{ vars.PRODUCTION_NEON_PROJECT_ID }}
+      RELEASE_DATABASE_ENDPOINT_ID: ${{ vars.PRODUCTION_NEON_ENDPOINT_ID }}
+      RELEASE_DATABASE_BRANCH_ID: ${{ vars.PRODUCTION_NEON_BRANCH_ID }}
+      RELEASE_DATABASE_NAME: ${{ vars.PRODUCTION_NEON_DATABASE_NAME }}
+      RELEASE_DATABASE_HOST: ${{ vars.PRODUCTION_NEON_DATABASE_HOST }}
+      PRODUCTION_RELEASE_ENABLED: ${{ vars.PRODUCTION_RELEASE_ENABLED }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      PRODUCTION_DOMAIN: ${{ vars.PRODUCTION_DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_sha }}
+          fetch-depth: 0
+      - name: Verify immutable release SHA
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          if [[ ! "$RELEASE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "release_sha must be a full 40-character commit SHA"
+            exit 1
+          fi
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+      - name: Fail closed unless Production activation is enabled
+        run: |
+          test "$PRODUCTION_RELEASE_ENABLED" = "true"
+      - name: Verify protected Main release candidate
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: node scripts/verify-release-commit.mjs production "$RELEASE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run db:validate
+      - run: npm run db:generate
+      - name: Preflight migration target
+        run: node scripts/release-lifecycle.mjs preflight production
+      - name: Inspect Prisma migration status
+        run: npx prisma migrate status
+      - name: Deploy pending migrations
+        run: npx prisma migrate deploy
+      - name: Verify migration status
+        run: npx prisma migrate status
+      - name: Verify released schema
+        run: node scripts/release-lifecycle.mjs verify production
+      - name: Pull Vercel production configuration
+        run: npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - name: Build exact release commit
+        run: npx vercel@latest build --yes --prod --token="$VERCEL_TOKEN"
+      - name: Reject a superseded Production commit before activation
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: node scripts/verify-release-commit.mjs production "$RELEASE_SHA"
+      - name: Activate exact release commit
+        run: |
+          DEPLOYMENT_URL=$(npx vercel@latest deploy --prebuilt --yes --prod --token="$VERCEL_TOKEN")
+          echo "VERCEL_DEPLOYMENT_URL=$DEPLOYMENT_URL" >> "$GITHUB_ENV"
+      - name: Smoke test Production
+        run: node scripts/release-smoke.mjs "https://$PRODUCTION_DOMAIN"
