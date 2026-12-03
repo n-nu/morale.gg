@@ -2,7 +2,7 @@ import "server-only";
 
 import type { PrismaClient } from "@prisma/client";
 
-import { getDeploymentEnvironment } from "@/lib/deployment";
+import { getDeploymentEnvironment, getRuntimeDeploymentEnvironment } from "@/lib/deployment";
 
 /** The exact phrase an administrator must type before a Staging wipe runs. */
 export const WIPE_CONFIRMATION_PHRASE = "WIPE STAGING";
@@ -18,7 +18,7 @@ type MaintenanceEnvironment = Record<string, string | undefined>;
  * `getDeploymentEnvironment`.
  */
 export function isStagingMaintenanceEnabled(
-  environment: MaintenanceEnvironment = process.env,
+  environment: MaintenanceEnvironment = getRuntimeDeploymentEnvironment(),
 ): boolean {
   return (
     getDeploymentEnvironment(environment) === "staging" &&
