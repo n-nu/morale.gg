@@ -80,8 +80,8 @@ Vercel:
 3. Configure Preview runtime values on the Preview environment only.
 4. Never place `STAGING_DATABASE_URL` or `PRODUCTION_DATABASE_URL` in Preview,
    repository variables, or application runtime environment scope.
-5. Use the project-scoped Vercel token for pull/build/candidate deployment and a
-   team-scoped token only for assigning the Staging alias.
+5. Use the project-scoped Vercel token for pull/build/candidate deployment and
+   a personal-account token only for assigning the Staging alias.
 6. Keep Deployment Protection enabled. The GitHub Actions Trusted Source is
    configured for account `n-nu`, repository `n-nu/morale.gg`, workflow
    `Staging release`, branch `staging`, audience `https://github.com/n-nu`, and
@@ -154,10 +154,18 @@ Configured infrastructure:
   generic Preview target is Neon Preview, the branch override targets Neon
   Staging, and runtime roles are separate from the migration role. Values were
   not read; feature Preview checks continue to pass.
+- Vercel project settings identify the `morale-gg` project and its project ID.
+  The account switcher shows only the `moralegg` Hobby personal account and no
+  team entries, confirming personal-account ownership from dashboard context
+  rather than from the `orgId` prefix. The existing Staging `VERCEL_ORG_ID`
+  value is the `moralegg` slug; the Staging workflow must not pass it as CLI
+  scope because Vercel's `--scope` option selects teams.
 - The owner confirmed `STAGING_DATABASE_URL` uses the exact Staging endpoint,
   a direct non-pooled connection, and `morale_staging_migrator`; `VERCEL_TOKEN`
-  is scoped to the Morale.gg project and `VERCEL_ALIAS_TOKEN` is scoped to the
-  Morale.gg team. GitHub secret names were verified without reading values.
+  is scoped to the Morale.gg project. `VERCEL_ALIAS_TOKEN` is currently
+  team-scoped and must be replaced with a token created in the `moralegg`
+  personal-account context before alias activation. GitHub secret names were
+  verified without reading values.
 - The `staging.morale.gg` alias points to the Vercel deployment associated
   with Staging commit
   `3b9023864518a05dd5e45c32ec3b0e688a948836`. That source includes the
@@ -226,13 +234,15 @@ checksums and live Staging assumptions before `prisma migrate deploy`. Prisma
 CLI migration status is checked after deployment, because its pre-deployment
 status command exits nonzero when approved migrations are still pending.
 Every Vercel CLI operation is pinned to version `68.2.0`. After `pull`, the
-workflow verifies the `.vercel/project.json` project ID and requires its
-canonical `orgId` to identify a team. Build and candidate deployment use that
-canonical team ID with the configured project ID but omit `--scope`, allowing
-the project-scoped deployment token's linked-project fallback. The alias step
-uses the team-scoped token and explicit canonical team scope. Candidate
-deployment metadata identifies it as a GitHub deployment from branch
-`staging` at the exact release SHA.
+workflow verifies the `.vercel/project.json` project ID and that owner metadata
+is present and well formed; it does not require a team-prefixed owner ID. The
+dashboard confirms this project belongs to the `moralegg` personal account.
+The configuration pull uses the existing `moralegg` account slug, which has
+already succeeded. Build and candidate deployment use the linked project
+context without `VERCEL_ORG_ID` or `--scope`. Alias activation likewise omits
+`--scope`, because Vercel CLI scope selects teams. Its token must be created
+under the project's personal account. Candidate deployment metadata identifies
+it as a GitHub deployment from branch `staging` at the exact release SHA.
 
 The Production release SHA is passed to shell steps through an environment
 variable rather than interpolated into shell source. Production remains
@@ -282,7 +292,7 @@ Staging environment variables:
 | `STAGING_NEON_BRANCH_ID` | Expected Neon branch |
 | `STAGING_NEON_DATABASE_NAME` | Expected database name |
 | `STAGING_NEON_DATABASE_HOST` | Required exact direct Neon endpoint host |
-| `VERCEL_ORG_ID` | Vercel organization slug used by the initial pull |
+| `VERCEL_ORG_ID` | `moralegg` account slug used only when pulling the project configuration |
 | `VERCEL_PROJECT_ID` | Vercel project ID; verified against the project link |
 | `STAGING_DOMAIN` | Staging domain or alias |
 
@@ -292,8 +302,17 @@ Staging secrets:
   permissions.
 - `VERCEL_TOKEN`: project-scoped token used for pull, build, and candidate
   deployment.
-- `VERCEL_ALIAS_TOKEN`: Morale.gg team-scoped token used only for assigning the
-  Staging alias. It must not be exposed to the application runtime.
+- `VERCEL_ALIAS_TOKEN`: personal-account token created under the `moralegg`
+  account and used only to assign the Staging alias. Create/replace it from
+  that account context, choose the shortest practical expiry, and grant only
+  alias/domain permissions if Vercel offers that granularity. It must not be
+  exposed to the application runtime.
+
+To replace `VERCEL_ALIAS_TOKEN`, the owner should switch to the `moralegg`
+personal account in Vercel, create an account token from its Settings → Tokens
+page, then update the `VERCEL_ALIAS_TOKEN` secret under GitHub repository
+Settings → Environments → `staging`. Do not paste the token into chat, a
+workflow input, a repository file, or logs. Leave `VERCEL_TOKEN` unchanged.
 
 Production environment variables use the `PRODUCTION_*` equivalents plus
 `PRODUCTION_DOMAIN`. Production secret `PRODUCTION_DATABASE_URL` is separate
@@ -309,18 +328,22 @@ Disable automatic Git activation for the Staging and Production Git branches
 before enabling a workflow. The workflows otherwise would race an independent
 Git deployment. Keep Preview Git deployments enabled for feature branches.
 
-Configure `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `STAGING_DOMAIN`, and the two
+Configure `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `STAGING_DOMAIN`, and the three
 Staging-only GitHub environment secrets. `VERCEL_TOKEN` is project-scoped and
-used for pull/build/deploy; `VERCEL_ALIAS_TOKEN` is team-scoped and exposed
-only to the final alias step. Neither token is a Vercel application runtime
-variable. Keep Production Git promotion disabled.
+used for pull/build/deploy; `VERCEL_ALIAS_TOKEN` must be a personal-account
+token and is exposed only to the final alias step. The workflow passes
+`VERCEL_ORG_ID` only to the already-verified configuration pull; it does not
+pass that slug or an owner ID to build/deploy/alias as a CLI scope. The alias
+CLI's `--scope` option selects teams. Neither token is a Vercel application
+runtime variable. Keep Production Git promotion disabled.
 
 The workflow pulls the branch-scoped Preview configuration using the
-configured project, verifies the linked project ID and team ID, then uses the
-project-scoped token for the exact-commit build and prebuilt candidate
-deployment. The team-scoped alias token is isolated to activation after the
-protected-candidate smoke test and branch-tip check. Neither token is placed in
-application runtime configuration.
+configured project, verifies the linked project ID and owner metadata, then
+uses the project-scoped token and the linked project context for the
+exact-commit build and prebuilt candidate deployment. The personal-account
+alias token is isolated to activation after the protected-candidate smoke
+test and branch-tip check. Neither token is placed in application runtime
+configuration.
 
 The candidate smoke test requires public routes to return HTTP 200 and
 rejects unexpected responses on protected paths. It requests a short-lived
@@ -359,10 +382,11 @@ release. Immediately before execution:
 
 ## Activation sequence
 
-1. **Completed:** Owner configured `STAGING_DATABASE_URL`, project-scoped
-   `VERCEL_TOKEN`, and team-scoped `VERCEL_ALIAS_TOKEN` in the GitHub `staging`
+1. **Partially complete:** `STAGING_DATABASE_URL`, project-scoped
+   `VERCEL_TOKEN`, and `VERCEL_ALIAS_TOKEN` are present in the GitHub `staging`
    environment. Secret names were verified; values remain unread and
-   undisclosed.
+   undisclosed. The configured alias token is team-scoped and must be replaced
+   by the owner with a personal-account token before the next release attempt.
 2. **Completed:** Owner confirmed Preview uses Neon Preview, the Staging
    runtime override uses Neon Staging, and both use roles separate from the
    migration role.
