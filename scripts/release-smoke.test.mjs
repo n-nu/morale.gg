@@ -124,18 +124,19 @@ test("smoke checks report only the OIDC endpoint origin when it is unexpected", 
   const error = await runSmokeTest(passingStatus, {
     requestUrl: "https://unexpected.example/secret-path?token=private",
   });
-  assert.match(error.message, /protocol https:, host unexpected\.example/);
+  assert.match(error.message, /host=unexpected\.example/);
   assert.equal(error.message.includes("secret-path"), false);
   assert.equal(error.message.includes("private"), false);
 });
 
 test("smoke checks reject OIDC endpoints with user info or a nonstandard port", async () => {
-  for (const requestUrl of [
-    "https://user:private@pipelines.actions.githubusercontent.com/oidc",
-    "https://pipelines.actions.githubusercontent.com:8443/oidc",
+  for (const [requestUrl, reason] of [
+    ["https://user:private@pipelines.actions.githubusercontent.com/oidc", "userinfo=true"],
+    ["https://pipelines.actions.githubusercontent.com:8443/oidc", "nonstandardPort=true"],
   ]) {
     const error = await runSmokeTest(passingStatus, { requestUrl });
     assert.match(error.message, /GitHub Actions OIDC request URL is invalid/);
+    assert.match(error.message, new RegExp(reason));
     assert.equal(error.message.includes("private"), false);
   }
 });

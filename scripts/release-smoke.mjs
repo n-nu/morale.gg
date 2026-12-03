@@ -42,9 +42,14 @@ if (
   || requestUrl.username
   || requestUrl.password
 ) {
-  throw new Error(
-    `GitHub Actions OIDC request URL is invalid (protocol ${requestUrl.protocol}, host ${requestUrl.hostname || "unknown"}).`,
-  );
+  const endpointProblems = [];
+  if (requestUrl.protocol !== "https:") endpointProblems.push(`protocol=${requestUrl.protocol}`);
+  if (requestUrl.hostname !== "pipelines.actions.githubusercontent.com") {
+    endpointProblems.push(`host=${requestUrl.hostname || "unknown"}`);
+  }
+  if (requestUrl.port) endpointProblems.push("nonstandardPort=true");
+  if (requestUrl.username || requestUrl.password) endpointProblems.push("userinfo=true");
+  throw new Error(`GitHub Actions OIDC request URL is invalid (${endpointProblems.join(", ")}).`);
 }
 requestUrl.searchParams.set("audience", "https://github.com/n-nu");
 
