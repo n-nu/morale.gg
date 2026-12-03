@@ -159,10 +159,7 @@ jobs:
             --meta githubDeployment=1 \
             --meta githubCommitRef=staging \
             --meta githubCommitSha="$GITHUB_SHA")
-          if [[ ! "$DEPLOYMENT_URL" =~ ^[[:alnum:].-]+$ ]]; then
-            echo "Vercel returned an invalid deployment hostname."
-            exit 1
-          fi
+          DEPLOYMENT_URL=$(node scripts/vercel-release-checks.mjs normalize-deployment-url "$DEPLOYMENT_URL")
           echo "deployment_url=$DEPLOYMENT_URL" >> "$GITHUB_OUTPUT"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

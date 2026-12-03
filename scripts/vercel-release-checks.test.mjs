@@ -8,6 +8,7 @@ import {
   verifyVercelProjectLink,
   fetchVercelPreviewBranchEnvironmentMetadata,
   verifyVercelRuntimeEnvironmentMetadata,
+  normalizeVercelDeploymentHostname,
 } from "./vercel-release-checks.mjs";
 
 test("Vercel project identity requires the configured project and owner", () => {
@@ -234,4 +235,23 @@ test("candidate must be ready, unaliased, and match the exact Staging commit", (
     }),
     /already has the Staging domain/,
   );
+});
+
+test("Vercel deployment URLs normalize to safe HTTPS Preview hostnames", () => {
+  assert.equal(
+    normalizeVercelDeploymentHostname("https://morale-rbka8nqm6-moralegg.vercel.app"),
+    "morale-rbka8nqm6-moralegg.vercel.app",
+  );
+  assert.equal(
+    normalizeVercelDeploymentHostname("morale-rbka8nqm6-moralegg.vercel.app"),
+    "morale-rbka8nqm6-moralegg.vercel.app",
+  );
+  for (const value of [
+    "http://morale-rbka8nqm6-moralegg.vercel.app",
+    "https://user@morale-rbka8nqm6-moralegg.vercel.app",
+    "https://morale-rbka8nqm6-moralegg.vercel.app/path",
+    "https://untrusted.example",
+  ]) {
+    assert.throws(() => normalizeVercelDeploymentHostname(value), /invalid deployment URL/);
+  }
 });

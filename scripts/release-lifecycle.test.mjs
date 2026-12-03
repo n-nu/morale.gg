@@ -413,6 +413,7 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.match(workflow, /--meta githubDeployment=1/);
   assert.match(workflow, /--meta githubCommitRef=staging/);
   assert.match(workflow, /--meta githubCommitSha="\$GITHUB_SHA"/);
+  assert.match(migrationJob, /node scripts\/vercel-release-checks\.mjs normalize-deployment-url "\$DEPLOYMENT_URL"/);
   assert.match(smokeJob, /id-token:\s*write/);
   assert.doesNotMatch(workflow.slice(0, smokeJobStart), /id-token:\s*write/);
   assert.doesNotMatch(activateJob, /id-token:\s*write/);
