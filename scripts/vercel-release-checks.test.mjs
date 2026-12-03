@@ -53,7 +53,7 @@ test("pulled project link owner must match the verified personal project owner",
   );
 });
 
-test("Staging runtime metadata reads only Staging Preview branch variable scope", async () => {
+test("Staging runtime metadata reads only candidate Preview branch variable scope", async () => {
   let requestUrl;
   const variables = await fetchVercelPreviewBranchEnvironmentMetadata({
     token: "test-token",
@@ -70,7 +70,7 @@ test("Staging runtime metadata reads only Staging Preview branch variable scope"
               key: "DATABASE_URL",
               value: "[SENSITIVE]",
               target: ["preview"],
-              gitBranch: "staging",
+              gitBranch: "morale-candidate",
               type: "secret",
               visibility: "secret",
               decrypted: false,
@@ -83,11 +83,11 @@ test("Staging runtime metadata reads only Staging Preview branch variable scope"
   });
 
   assert.equal(requestUrl.pathname, "/v10/projects/prj_test/env");
-  assert.equal(requestUrl.searchParams.get("gitBranch"), "staging");
+  assert.equal(requestUrl.searchParams.get("gitBranch"), "morale-candidate");
   assert.equal(requestUrl.searchParams.get("decrypt"), "false");
   assert.equal(requestUrl.searchParams.get("teamId"), "team_test");
   assert.deepEqual(variables.map(({ key, target, gitBranch }) => ({ key, target, gitBranch })), [
-    { key: "DATABASE_URL", target: "preview", gitBranch: "staging" },
+    { key: "DATABASE_URL", target: "preview", gitBranch: "morale-candidate" },
   ]);
   assert.equal(JSON.stringify(variables).includes("[SENSITIVE]"), false);
   assert.equal(
@@ -127,7 +127,7 @@ test("Staging runtime metadata fails closed without leaking API secrets", async 
       }),
     }),
     (error) => {
-      assert.match(error.message, /outside the Staging branch filter/);
+      assert.match(error.message, /outside the candidate branch filter/);
       assert.equal(error.message.includes("unrelated-secret"), false);
       return true;
     },
@@ -144,7 +144,7 @@ test("Staging runtime metadata fails closed without leaking API secrets", async 
             key: "DATABASE_URL",
             value: "[SENSITIVE]",
             target: ["preview"],
-            gitBranch: "staging",
+            gitBranch: "morale-candidate",
             type: "encrypted",
             visibility: "config",
             decrypted: false,

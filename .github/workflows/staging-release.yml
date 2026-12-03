@@ -130,8 +130,8 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - name: Pull Staging branch Preview configuration
-        run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=staging
+      - name: Pull Staging candidate Preview configuration
+        run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=morale-candidate
         env:
           VERCEL_ORG_ID: ${{ needs.verify-project-domain.outputs.account_id }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -249,8 +249,8 @@ jobs:
         run: node scripts/vercel-release-checks.mjs inspect-candidate "$CANDIDATE_URL" "$GITHUB_SHA"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      - name: Pull project context for read-only runtime logs
-        run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=staging
+      - name: Pull candidate project context for read-only runtime logs
+        run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=morale-candidate
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Query and safely summarize runtime errors

@@ -74,7 +74,7 @@ export async function fetchVercelPreviewBranchEnvironmentMetadata({
   token,
   projectId,
   accountId,
-  gitBranch = "staging",
+  gitBranch = "morale-candidate",
   fetchImpl = fetch,
 }) {
   requireValue(token, "VERCEL_TOKEN");
@@ -107,7 +107,7 @@ export async function fetchVercelPreviewBranchEnvironmentMetadata({
   const variablesByKey = new Map();
   for (const variable of variables) {
     if (!variable || variable.gitBranch !== gitBranch) {
-      throw new Error("Vercel returned environment variables outside the Staging branch filter");
+      throw new Error("Vercel returned environment variables outside the candidate branch filter");
     }
     const targets = Array.isArray(variable.target)
       ? variable.target
@@ -115,13 +115,13 @@ export async function fetchVercelPreviewBranchEnvironmentMetadata({
         ? [variable.target]
         : [];
     if (!targets.includes("preview")) {
-      throw new Error("Vercel returned a non-Preview variable for the Staging branch");
+      throw new Error("Vercel returned a non-Preview variable for the candidate branch");
     }
     if (typeof variable.key !== "string" || !variable.key) {
       throw new Error("Vercel Preview environment contains an invalid variable");
     }
     if (variablesByKey.has(variable.key)) {
-      throw new Error("Vercel Preview environment contains duplicate Staging variables");
+      throw new Error("Vercel Preview environment contains duplicate candidate variables");
     }
     if (
       variable.key === "DATABASE_URL"
@@ -131,7 +131,7 @@ export async function fetchVercelPreviewBranchEnvironmentMetadata({
         || variable.type === "sensitive"
       )
     ) {
-      throw new Error("Vercel Staging DATABASE_URL is not classified as a Secret");
+      throw new Error("Vercel candidate DATABASE_URL is not classified as a Secret");
     }
     variablesByKey.set(variable.key, {
       key: variable.key,
@@ -143,7 +143,7 @@ export async function fetchVercelPreviewBranchEnvironmentMetadata({
   }
 
   if (!variablesByKey.has("DATABASE_URL")) {
-    throw new Error("Vercel has no Staging branch-specific runtime DATABASE_URL");
+    throw new Error("Vercel has no candidate branch-specific runtime DATABASE_URL");
   }
   return [...variablesByKey.values()];
 }
@@ -155,7 +155,7 @@ export function verifyVercelRuntimeEnvironmentMetadata(environment, branchVariab
     || !environment.DATABASE_URL
     || !branchKeys.has("DATABASE_URL")
   ) {
-    throw new Error("Vercel Staging configuration has no branch-specific runtime DATABASE_URL");
+    throw new Error("Vercel candidate configuration has no branch-specific runtime DATABASE_URL");
   }
 
   const configuredKeys = new Set([...Object.keys(environment), ...branchKeys]);

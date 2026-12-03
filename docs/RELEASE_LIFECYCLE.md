@@ -169,13 +169,22 @@ Configured infrastructure:
   Production environment or change Production infrastructure as part of
   Staging activation.
 - Vercel project `morale-gg` has an ignore command that exits 0 for
-  `staging` and `main`, skipping independent Git builds. Feature branches exit
-  1 and remain eligible for Preview builds.
-- Vercel has separate Preview `DATABASE_URL` variables for the `staging`
-  branch and for generic Preview deployments. The owner confirmed that the
-  generic Preview target is Neon Preview, the branch override targets Neon
-  Staging, and runtime roles are separate from the migration role. Values were
-  not read; feature Preview checks continue to pass.
+  `staging`, `main`, and the reserved `morale-candidate` ref, skipping
+  independent Git builds. All other feature branches exit 1 and remain
+  eligible for Preview builds. The candidate ref exists only so Vercel can
+  scope its Staging runtime Preview variable; releases deploy prebuilt
+  candidates from the exact protected `staging` commit.
+- Vercel has generic Preview `DATABASE_URL` routing to Neon Preview and an
+  existing Staging runtime override for the `staging` branch. The owner has
+  approved adding a `morale-candidate` override with the same pooled Staging
+  runtime role, separate from the direct migration role; its value must be
+  entered through Vercel's secure UI and is not read by diagnostics. Feature
+  Preview deployments continue to use the generic Preview database.
+- The `morale-candidate` Git ref must exist in the connected repository before
+  Vercel accepts that branch scope. Create it from the protected `staging` tip
+  after the ignore-build change is merged; its Git-triggered deployment will
+  be skipped, while the release workflow's explicit prebuilt deployment stays
+  available.
 - Vercel project settings identify the `morale-gg` project and its project ID.
   The account switcher shows only the `moralegg` Hobby personal account and no
   team entries, confirming personal-account ownership from dashboard context
@@ -299,8 +308,8 @@ Vercel access and outstanding checks:
 The workflow has a fail-closed repository variable gate. `diagnostics` runs
 without the migration credential or alias write; it still uses the protected
 Staging GitHub environment to read the Vercel project token. It verifies
-project/domain ownership, pulls the Staging branch's Preview configuration,
-checks the Staging branch-specific runtime URL metadata and rejects migration
+project/domain ownership, pulls the `morale-candidate` Preview configuration,
+checks the candidate branch-specific runtime URL metadata and rejects migration
 credentials, builds the exact commit with the Staging marker and expected
 database identity, deploys a Preview candidate using non-Staging branch
 metadata, verifies deployment identity/status/commit and rejects any Staging
@@ -433,7 +442,7 @@ API operations.
 |---|---|---|---|
 | Project identification | `GET /v9/projects/{projectId}`; response must contain the exact `id` and `accountId`. | Project-scoped `VERCEL_TOKEN`; project belongs to the personal Hobby account. | Exact project and account ownership verified live in run `47037888080`. |
 | Domain ownership | `GET /v9/projects/{projectId}/domains/{domain}`; require exact `name`, matching `projectId`, `verified: true`. | Same project-scoped token; no documented Hobby restriction. | Exact Staging domain ownership and verification passed live in run `47037888080`. |
-| Configuration retrieval | `vercel pull --environment=preview --git-branch=staging --yes` verifies the project link and retrieves readable config. Vercel writes `[SENSITIVE]` placeholders for Secret values. The workflow calls `GET /v10/projects/{projectId}/env?gitBranch=staging&decrypt=false&teamId={accountId}` and validates only variable keys, Preview target, Staging branch, and Secret classification; it never fetches or logs database secret values. | Existing project-scoped token; no `--scope` (that selects teams). The API request is limited to Staging's Preview branch and is metadata-only. The controlled candidate build embeds the non-secret Staging marker and expected database host/name; runtime smoke validates the actual database before activation. | Branch-specific runtime metadata, Secret classification, and migration-credential separation passed in runs `47037888080` and `47036463544`. The prior run exposed the missing application marker; the controlled build now supplies it with the expected database identity. |
+| Configuration retrieval | `vercel pull --environment=preview --git-branch=morale-candidate --yes` verifies the project link and retrieves the configuration selected for the exact candidate ref. Vercel writes `[SENSITIVE]` placeholders for Secret values. The workflow calls `GET /v10/projects/{projectId}/env?gitBranch=morale-candidate&decrypt=false&teamId={accountId}` and validates only variable keys, Preview target, candidate branch, and Secret classification; it never fetches or logs database secret values. | Existing project-scoped token; no `--scope` (that selects teams). The API request is limited to the candidate's Preview branch and is metadata-only. The controlled candidate build embeds the non-secret Staging marker and expected database host/name; runtime smoke validates the actual database before activation. | Prior runs verified Staging branch metadata only. Candidate-specific routing now has an isolated regression assertion and still requires live verification after the branch override is configured. |
 | Application build | `vercel build --yes` using pulled Preview config; the Staging host/database identity and `APP_ENV=staging` are provided as non-secret build metadata. | Same token; build is an ordinary Preview build on Hobby. Sensitive runtime values are not copied into GitHub logs or repository artifacts. | The exact Staging build succeeded in run `47037888080`; ordinary Git Preview build also passed PR #68. |
 | Candidate deployment | `vercel deploy --prebuilt --yes --project ...` with exact commit SHA, `githubCommitRef=morale-candidate`, and a separate Staging release marker; do not use `--prod` or assign the custom alias. | Same token and project context. | Earlier candidates created READY on Hobby, but a deployment marked `githubCommitRef=staging` was automatically assigned the Staging domain without an API alias write. The corrected non-Staging ref has not yet been live-tested. |
 | Deployment status and commit | `GET /v13/deployments/{idOrUrl}?withGitRepoInfo=true&teamId={accountId}`; poll to `readyState: READY`, then require exact project, Preview target, explicit Staging marker, exact SHA, no Staging branch association, and no Staging-domain alias. | Same token; documented Vercel API, explicitly scoped to the verified account for owner-level metadata. | Run `47039867608` confirmed READY/Preview and showed that the live Staging alias pointed to a candidate with a commit mismatch. Run `47041988885` restored the known-good deployment. The corrected candidate metadata still needs a new isolated hosted verification. |
