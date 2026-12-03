@@ -102,7 +102,12 @@ export function verifyVercelRuntimeEnvironment(environment, expectedHost, expect
     try {
       parsed = new URL(value);
     } catch {
-      throw new Error(`Vercel runtime ${key} is invalid`);
+      const scheme = value.match(/^[a-z][a-z0-9+.-]*:\/\//i)?.[0]?.replace(/:\/\/$/, "") ?? "missing";
+      const hasOuterQuotes = /^["']/.test(value.trim());
+      const hasWhitespace = /\s/.test(value);
+      throw new Error(
+        `Vercel runtime ${key} is invalid (scheme=${scheme}, outerQuotes=${hasOuterQuotes}, whitespace=${hasWhitespace})`,
+      );
     }
     if (!["postgres:", "postgresql:"].includes(parsed.protocol) || parsed.searchParams.has("host")) {
       throw new Error(`Vercel runtime ${key} has an unsupported or ambiguous target`);
