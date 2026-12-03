@@ -13,21 +13,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-alias-credential:
+    name: Verify Staging alias credential scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: staging
+    env:
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check alias access in the default account scope
+        run: |
+          set -euo pipefail
+          aliases=$(npx --yes vercel@68.2.0 alias list --limit 100)
+          if ! grep -Fq -- "$STAGING_DOMAIN" <<< "$aliases"; then
+            echo "Alias token cannot access the Staging alias in its default account scope."
+            exit 1
+          fi
+          echo "Alias token can access the Staging alias in its default account scope."
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_ALIAS_TOKEN }}
+
   migrate-and-deploy:
     name: Migrate and deploy Staging candidate
+    needs: verify-alias-credential
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: staging
     outputs:
       deployment_url: ${{ steps.deploy.outputs.deployment_url }}
-      vercel_org_id: ${{ steps.project-link.outputs.org_id }}
     env:
       RELEASE_DATABASE_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
       RELEASE_DATABASE_ENDPOINT_ID: ${{ vars.STAGING_NEON_ENDPOINT_ID }}
       RELEASE_DATABASE_BRANCH_ID: ${{ vars.STAGING_NEON_BRANCH_ID }}
       RELEASE_DATABASE_NAME: ${{ vars.STAGING_NEON_DATABASE_NAME }}
       RELEASE_DATABASE_HOST: ${{ vars.STAGING_NEON_DATABASE_HOST }}
-      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
     steps:
@@ -65,15 +87,14 @@ jobs:
       - name: Pull Vercel staging configuration
         run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=staging
         env:
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Verify Vercel project link
-        id: project-link
         run: |
-          node -e 'const fs = require("node:fs"); const project = JSON.parse(fs.readFileSync(".vercel/project.json", "utf8")); if (project.projectId !== process.env.VERCEL_PROJECT_ID || typeof project.orgId !== "string" || !project.orgId.startsWith("team_") || !/^[A-Za-z0-9_-]+$/.test(project.orgId)) throw new Error("Vercel project link does not match the configured Staging team and project"); fs.appendFileSync(process.env.GITHUB_OUTPUT, "org_id=" + project.orgId + "\n"); console.log("Vercel project link verified");'
+          node -e 'const fs = require("node:fs"); const project = JSON.parse(fs.readFileSync(".vercel/project.json", "utf8")); if (project.projectId !== process.env.VERCEL_PROJECT_ID || typeof project.orgId !== "string" || !/^[A-Za-z0-9_-]+$/.test(project.orgId)) throw new Error("Vercel project link does not match the configured project or lacks owner metadata"); console.log("Vercel project link verified");'
       - name: Build exact release commit
         run: npx vercel@68.2.0 build --yes
         env:
-          VERCEL_ORG_ID: ${{ steps.project-link.outputs.org_id }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Deploy exact release commit without alias
         id: deploy
@@ -90,7 +111,6 @@ jobs:
           fi
           echo "deployment_url=$DEPLOYMENT_URL" >> "$GITHUB_OUTPUT"
         env:
-          VERCEL_ORG_ID: ${{ steps.project-link.outputs.org_id }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   smoke-candidate:
@@ -123,7 +143,6 @@ jobs:
     timeout-minutes: 10
     environment: staging
     env:
-      VERCEL_ORG_ID: ${{ needs.migrate-and-deploy.outputs.vercel_org_id }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
       VERCEL_DEPLOYMENT_URL: ${{ needs.migrate-and-deploy.outputs.deployment_url }}
@@ -135,6 +154,6 @@ jobs:
       - name: Activate exact release commit
         run: |
           node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
-          npx vercel@68.2.0 alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN" --scope "$VERCEL_ORG_ID"
+          npx vercel@68.2.0 alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_ALIAS_TOKEN }}

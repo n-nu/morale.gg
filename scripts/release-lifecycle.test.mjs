@@ -352,11 +352,15 @@ test("Vercel ignored-build logic reserves Staging and Main", async () => {
   assert.equal(check("feature/test").status, 1);
 });
 
-test("staging smoke and commit verification precede alias activation", async () => {
+test("staging checks alias credentials before migrations and smoke before activation", async () => {
   const { readFileSync } = await import("node:fs");
   const workflow = readFileSync(".github/workflows/staging-release.yml", "utf8");
+  const credentialJobStart = workflow.indexOf("  verify-alias-credential:");
+  const migrationJobStart = workflow.indexOf("  migrate-and-deploy:");
   const smokeJobStart = workflow.indexOf("  smoke-candidate:");
   const activateJobStart = workflow.indexOf("  activate:");
+  const credentialJob = workflow.slice(credentialJobStart, migrationJobStart);
+  const migrationJob = workflow.slice(migrationJobStart, smokeJobStart);
   const smokeJob = workflow.slice(smokeJobStart, activateJobStart);
   const activateJob = workflow.slice(activateJobStart);
   const smoke = workflow.indexOf("Smoke-test the unaliased Staging deployment");
@@ -369,26 +373,35 @@ test("staging smoke and commit verification precede alias activation", async () 
   const commitCheck = activateJob.indexOf('node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"');
   const activation = workflow.indexOf("npx vercel@68.2.0 alias set");
 
+  assert.ok(credentialJobStart >= 0 && credentialJobStart < migrationJobStart);
+  assert.match(migrationJob, /needs: verify-alias-credential/);
+  assert.match(credentialJob, /alias list --limit 100/);
+  assert.match(credentialJob, /grep -Fq -- "\$STAGING_DOMAIN"/);
+  assert.match(credentialJob, /VERCEL_TOKEN: \$\{\{ secrets\.VERCEL_ALIAS_TOKEN \}\}/);
+  assert.doesNotMatch(credentialJob, /secrets\.VERCEL_TOKEN/);
+  assert.doesNotMatch(credentialJob, /--scope|VERCEL_ORG_ID|STAGING_DATABASE_URL/);
+  assert.doesNotMatch(migrationJob, /VERCEL_ALIAS_TOKEN/);
   assert.ok(migrationPreflight >= 0 && migrationPreflight < migrationDeploy);
   assert.ok(migrationDeploy < migrationStatus);
   assert.doesNotMatch(workflow.slice(0, migrationDeploy), /npx prisma migrate status/);
   assert.ok(workflow.includes("--git-branch=staging"));
   assert.equal((workflow.match(/npx vercel@68\.2\.0/g) || []).length, 4);
   assert.doesNotMatch(workflow, /npx vercel@latest/);
-  assert.equal((workflow.match(/--scope "\$VERCEL_ORG_ID"/g) || []).length, 1);
+  assert.equal((workflow.match(/--scope\b/g) || []).length, 0);
   assert.match(workflow, /pull --yes --environment=preview --git-branch=staging/);
   assert.doesNotMatch(workflow, /pull --yes --scope/);
+  assert.match(workflow.slice(vercelPull, projectLink), /VERCEL_ORG_ID: \$\{\{ vars\.VERCEL_ORG_ID \}\}/);
   assert.match(workflow, /project\.projectId !== process\.env\.VERCEL_PROJECT_ID/);
-  assert.match(workflow, /project\.orgId\.startsWith\("team_"\)/);
+  assert.doesNotMatch(workflow, /project\.orgId\.startsWith\("team_"\)/);
   assert.match(workflow, /!\/\^\[A-Za-z0-9_-\]\+\$\/\.test\(project\.orgId\)/);
-  assert.match(workflow, /org_id=" \+ project\.orgId/);
-  assert.match(workflow, /vercel_org_id: \$\{\{ steps\.project-link\.outputs\.org_id \}\}/);
-  assert.match(workflow, /VERCEL_ORG_ID: \$\{\{ needs\.migrate-and-deploy\.outputs\.vercel_org_id \}\}/);
+  assert.doesNotMatch(workflow.slice(projectLink), /VERCEL_ORG_ID/);
+  assert.doesNotMatch(workflow, /vercel_org_id|org_id=/);
   assert.ok(vercelPull >= 0 && vercelPull < projectLink && projectLink < vercelBuild);
   assert.doesNotMatch(workflow.slice(vercelBuild, activateJobStart), /--scope/);
   assert.match(activateJob, /VERCEL_TOKEN: \$\{\{ secrets\.VERCEL_ALIAS_TOKEN \}\}/);
   assert.doesNotMatch(activateJob, /secrets\.VERCEL_TOKEN/);
-  assert.doesNotMatch(workflow.slice(0, activateJobStart), /VERCEL_ALIAS_TOKEN/);
+  assert.doesNotMatch(activateJob, /--scope|VERCEL_ORG_ID/);
+  assert.doesNotMatch(smokeJob, /VERCEL_ALIAS_TOKEN/);
   assert.match(workflow, /--project "\$VERCEL_PROJECT_ID"/);
   assert.match(workflow, /--meta githubDeployment=1/);
   assert.match(workflow, /--meta githubCommitRef=staging/);
