@@ -4,6 +4,14 @@ const knownRuntimeErrors = [
   ["connectionOrIdentityUnavailable", "Staging database health check failed: connection or identity check unavailable"],
 ];
 
+const vercelCliFailurePatterns = [
+  ["authentication_or_authorization", /\b(?:401|403|unauthori[sz]ed|forbidden|permission denied|access denied)\b/i],
+  ["personal_account_or_plan_restriction", /\b(?:hobby|personal account|team-owned projects only|team-owned project|plan limitation|upgrade)\b/i],
+  ["deployment_not_found", /\b(?:404|not found|does not exist|doesn't exist)\b/i],
+  ["invalid_command_or_options", /\b(?:unknown option|unrecognized option|usage error|invalid argument|unknown command)\b/i],
+  ["network_or_service_failure", /\b(?:ECONN[A-Z]+|ETIMEDOUT|ENOTFOUND|fetch failed|service unavailable)\b/i],
+];
+
 export function summarizeVercelRuntimeLogs(jsonLines) {
   if (typeof jsonLines !== "string") {
     throw new Error("Vercel runtime log output is invalid.");
@@ -44,4 +52,17 @@ export function formatVercelRuntimeLogSummary(summary) {
     `Connection or identity unavailable: ${summary.connectionOrIdentityUnavailable}`,
     `Other runtime errors (contents withheld): ${summary.otherRuntimeErrors}`,
   ].join("\n");
+}
+
+export function classifyVercelCliFailure(stderr) {
+  if (typeof stderr !== "string") {
+    throw new Error("Vercel CLI error output is invalid.");
+  }
+
+  return vercelCliFailurePatterns.find(([, pattern]) => pattern.test(stderr))?.[0]
+    ?? "unclassified_cli_failure";
+}
+
+export function formatVercelCliFailure(stderr) {
+  return `Vercel CLI failure category: ${classifyVercelCliFailure(stderr)}`;
 }
