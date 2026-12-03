@@ -13,11 +13,12 @@ on:
         options:
           - diagnostics
           - inspect-candidate
+          - inspect-runtime-logs
           - restore-alias
           - verify-active
           - release
       candidate_url:
-        description: Existing Vercel Preview hostname for read-only inspection
+        description: Existing Vercel Preview hostname for read-only inspection or log diagnostics
         required: false
         type: string
       restore_deployment_id:
@@ -59,6 +60,10 @@ jobs:
             echo "Read-only candidate inspection requires candidate_url."
             exit 1
           fi
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$OPERATION" == "inspect-runtime-logs" && -z "$CANDIDATE_URL" ]]; then
+            echo "Read-only runtime log inspection requires candidate_url."
+            exit 1
+          fi
           if [[ "$EVENT_NAME" == "workflow_dispatch" && "$OPERATION" == "restore-alias" && ! "$RESTORE_DEPLOYMENT_ID" =~ ^dpl_[A-Za-z0-9]+$ ]]; then
             echo "Alias restoration requires a Vercel deployment ID."
             exit 1
@@ -68,7 +73,7 @@ jobs:
   verify-project-domain:
     name: Verify Staging Vercel project and domain
     needs: validate-request
-    if: ${{ (github.event_name == 'push' && vars.STAGING_RELEASE_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'diagnostics' || inputs.operation == 'inspect-candidate' || inputs.operation == 'restore-alias' || inputs.operation == 'verify-active')) || (github.event_name == 'workflow_dispatch' && inputs.operation == 'release' && vars.STAGING_RELEASE_ENABLED == 'true') }}
+    if: ${{ (github.event_name == 'push' && vars.STAGING_RELEASE_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'diagnostics' || inputs.operation == 'inspect-candidate' || inputs.operation == 'inspect-runtime-logs' || inputs.operation == 'restore-alias' || inputs.operation == 'verify-active')) || (github.event_name == 'workflow_dispatch' && inputs.operation == 'release' && vars.STAGING_RELEASE_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: staging
@@ -217,6 +222,57 @@ jobs:
           node-version: "24"
       - name: Read candidate and Staging alias metadata
         run: node scripts/vercel-release-checks.mjs inspect-candidate "$CANDIDATE_URL" "$GITHUB_SHA"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+  inspect-runtime-logs:
+    name: Classify candidate runtime error logs
+    needs: verify-project-domain
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'inspect-runtime-logs' && needs.verify-project-domain.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    env:
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_ACCOUNT_ID: ${{ needs.verify-project-domain.outputs.account_id }}
+      VERCEL_ORG_ID: ${{ needs.verify-project-domain.outputs.account_id }}
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      CANDIDATE_URL: ${{ inputs.candidate_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify the requested deployment metadata
+        run: node scripts/vercel-release-checks.mjs inspect-candidate "$CANDIDATE_URL" "$GITHUB_SHA"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - name: Pull project context for read-only runtime logs
+        run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=staging
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - name: Query and safely summarize runtime errors
+        run: |
+          set -euo pipefail
+          log_output="$RUNNER_TEMP/vercel-runtime-errors.jsonl"
+          cli_error="$RUNNER_TEMP/vercel-runtime-errors.stderr"
+          trap 'rm -f "$log_output" "$cli_error"' EXIT
+          set +e
+          npx vercel@68.2.0 logs runtime \
+            --project "$VERCEL_PROJECT_ID" \
+            --deployment "$CANDIDATE_URL" \
+            --since 1h \
+            --query 'level:error' \
+            --json > "$log_output" 2> "$cli_error"
+          command_status=$?
+          set -e
+          if [[ "$command_status" -ne 0 ]]; then
+            echo "Vercel runtime log query failed (exit code $command_status); raw CLI output withheld."
+            exit "$command_status"
+          fi
+          node scripts/summarize-vercel-runtime-logs.mjs "$log_output"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 

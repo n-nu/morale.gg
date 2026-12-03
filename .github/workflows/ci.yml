@@ -35,7 +35,7 @@ jobs:
           cache: npm
       - run: node --test scripts/check-migration-immutability.test.mjs
         if: github.event_name == 'pull_request'
-      - run: node --test scripts/release-lifecycle.test.mjs scripts/release-smoke.test.mjs scripts/vercel-release-checks.test.mjs
+      - run: node --test scripts/release-lifecycle.test.mjs scripts/release-smoke.test.mjs scripts/vercel-release-checks.test.mjs scripts/vercel-runtime-log-summary.test.mjs
         if: github.event_name == 'pull_request'
       - name: Check committed migrations
         if: github.event_name == 'pull_request'
