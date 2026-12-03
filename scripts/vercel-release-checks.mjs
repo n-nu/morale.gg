@@ -201,6 +201,13 @@ export function normalizeVercelDeploymentHostname(value) {
   return url.hostname;
 }
 
+export function createVercelDeploymentApiUrl(deploymentUrl, accountId) {
+  const url = new URL(`/v13/deployments/${encodeURIComponent(deploymentUrl)}`, API_ORIGIN);
+  url.searchParams.set("withGitRepoInfo", "true");
+  if (accountId) url.searchParams.set("teamId", accountId);
+  return url.toString();
+}
+
 function deploymentMetadata(deployment) {
   if (deployment?.meta && typeof deployment.meta === "object") return deployment.meta;
   if (typeof deployment?.meta === "string") {
@@ -241,8 +248,11 @@ export function verifyVercelDeployment(deployment, {
   if (deploymentBranch(deployment) !== "staging") {
     throw new Error("Candidate deployment is not associated with the Staging branch");
   }
-  if (!Array.isArray(deployment.alias) || deployment.alias.includes(stagingDomain)) {
-    throw new Error("Candidate deployment is missing aliases metadata or already has the Staging domain");
+  if (!Array.isArray(deployment.alias)) {
+    throw new Error("Candidate deployment aliases metadata is missing");
+  }
+  if (deployment.alias.includes(stagingDomain)) {
+    throw new Error("Candidate deployment already has the Staging domain alias");
   }
   if (typeof deployment.id !== "string" || typeof deployment.url !== "string") {
     throw new Error("Vercel candidate deployment response is incomplete");
@@ -292,9 +302,7 @@ async function verifyDeployment(url, expectedCommit) {
   const deadline = Date.now() + 5 * 60_000;
 
   while (Date.now() < deadline) {
-    const deployment = await request(
-      `/v13/deployments/${encodeURIComponent(deploymentUrl)}?withGitRepoInfo=true`,
-    );
+    const deployment = await request(createVercelDeploymentApiUrl(deploymentUrl, process.env.VERCEL_ACCOUNT_ID));
     if (["ERROR", "CANCELED", "BLOCKED"].includes(deployment.readyState)) {
       throw new Error(`Vercel candidate deployment ended in ${deployment.readyState}`);
     }
@@ -314,9 +322,31 @@ async function verifyDeployment(url, expectedCommit) {
   throw new Error("Timed out waiting for the Vercel candidate to become READY");
 }
 
+async function inspectCandidate(url, expectedCommit) {
+  const projectId = requireValue(process.env.VERCEL_PROJECT_ID, "VERCEL_PROJECT_ID");
+  const domain = requireValue(process.env.STAGING_DOMAIN, "STAGING_DOMAIN");
+  const hostname = normalizeVercelDeploymentHostname(url);
+  const deployment = await request(createVercelDeploymentApiUrl(hostname, process.env.VERCEL_ACCOUNT_ID));
+  const alias = await getAlias(domain, projectId);
+  const hasAliases = Array.isArray(deployment.alias);
+  console.log(JSON.stringify({
+    projectMatches: deployment.projectId === projectId,
+    isReady: deployment.readyState === "READY",
+    isPreview: deployment.target === null,
+    commitMatches: deploymentCommit(deployment)?.toLowerCase() === expectedCommit.toLowerCase(),
+    branchIsStaging: deploymentBranch(deployment) === "staging",
+    aliasesMetadataPresent: hasAliases,
+    hasStagingDomainAlias: hasAliases ? deployment.alias.includes(domain) : null,
+    stagingDomainPointsToCandidate: alias?.deploymentId === deployment.id,
+  }));
+}
+
 async function getAlias(domain, projectId) {
   const url = new URL(`/v4/aliases/${encodeURIComponent(domain)}`, API_ORIGIN);
   url.searchParams.set("projectId", projectId);
+  if (process.env.VERCEL_ACCOUNT_ID) {
+    url.searchParams.set("teamId", process.env.VERCEL_ACCOUNT_ID);
+  }
   const token = requireValue(process.env.VERCEL_TOKEN, "VERCEL_TOKEN");
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
@@ -359,7 +389,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   else if (command === "verify-project-link") await verifyProjectLink();
   else if (command === "verify-deployment") await verifyDeployment(args[0], args[1]);
   else if (command === "normalize-deployment-url") console.log(normalizeVercelDeploymentHostname(args[0]));
+  else if (command === "inspect-candidate") await inspectCandidate(args[0], args[1]);
   else if (command === "activate-alias") await activateAlias(args[0], args[1], args[2]);
   else if (command === "restore-alias") await restoreAlias(args[0], args[1]);
-  else throw new Error("Usage: node scripts/vercel-release-checks.mjs <verify-project-domain|verify-project-link|verify-deployment|normalize-deployment-url|activate-alias|restore-alias> [arguments]");
+  else throw new Error("Usage: node scripts/vercel-release-checks.mjs <verify-project-domain|verify-project-link|verify-deployment|normalize-deployment-url|inspect-candidate|activate-alias|restore-alias> [arguments]");
 }
