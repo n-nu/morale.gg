@@ -114,6 +114,19 @@ test("Vercel runtime configuration must target pooled Staging with a separate ru
     "ep-staging.c-15.us-east-1.aws.neon.tech",
     "neondb",
   ), /not marked as Staging/);
+  const invalidUrl = "postgresql://runtime-secret@invalid host/neondb";
+  assert.throws(
+    () => verifyVercelRuntimeEnvironment(
+      { ...environment, DATABASE_URL: invalidUrl },
+      "ep-staging.c-15.us-east-1.aws.neon.tech",
+      "neondb",
+    ),
+    (error) => {
+      assert.match(error.message, /scheme=postgresql, outerQuotes=false, whitespace=true/);
+      assert.equal(error.message.includes("runtime-secret"), false);
+      return true;
+    },
+  );
 });
 
 test("candidate must be ready, unaliased, and match the exact Staging commit", () => {
