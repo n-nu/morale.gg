@@ -342,13 +342,14 @@ test("preview workflows cannot declare hosted migration credentials", async () =
   assert.match(ci, /127\.0\.0\.1:5432\/morale_gg_ci/);
 });
 
-test("Vercel ignored-build logic reserves Staging and Main", async () => {
+test("Vercel ignored-build logic reserves release branches without disabling feature previews", async () => {
   const { spawnSync } = await import("node:child_process");
   const check = (ref) => spawnSync(process.execPath, ["scripts/vercel-ignore-build-step.mjs"], {
     env: { ...process.env, VERCEL_GIT_COMMIT_REF: ref },
   });
   assert.equal(check("staging").status, 0);
   assert.equal(check("main").status, 0);
+  assert.equal(check("morale-candidate").status, 0);
   assert.equal(check("feature/test").status, 1);
 });
 
@@ -378,7 +379,7 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   const migrationPreflight = workflow.indexOf("name: Preflight migration target and pending history");
   const migrationDeploy = workflow.indexOf("name: Deploy pending migrations");
   const migrationStatus = workflow.indexOf("name: Verify migration status and checksums");
-  const vercelPull = workflow.indexOf("name: Pull Staging branch Preview configuration");
+  const vercelPull = workflow.indexOf("name: Pull Staging candidate Preview configuration");
   const projectLink = workflow.indexOf("name: Verify pulled project owner and project ID");
   const runtimeCheck = workflow.indexOf("name: Verify runtime target and migration credential separation");
   const vercelBuild = workflow.indexOf("name: Build exact release commit");
@@ -398,13 +399,13 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.doesNotMatch(migrationJob, /VERCEL_ALIAS_TOKEN/);
   assert.ok(migrationPreflight >= 0 && migrationPreflight < migrationDeploy);
   assert.ok(migrationDeploy < migrationStatus);
-  assert.ok(workflow.includes("--git-branch=staging"));
+  assert.ok(workflow.includes("--git-branch=morale-candidate"));
   const vercelCliInvocations = workflow.match(/npx vercel[^\s]*/g) || [];
   assert.ok(vercelCliInvocations.length > 0);
   assert.ok(vercelCliInvocations.every((command) => command === "npx vercel@68.2.0"));
   assert.doesNotMatch(workflow, /npx vercel@latest/);
   assert.equal((workflow.match(/--scope\b/g) || []).length, 0);
-  assert.match(workflow, /pull --yes --environment=preview --git-branch=staging/);
+  assert.match(workflow, /pull --yes --environment=preview --git-branch=morale-candidate/);
   assert.match(workflow.slice(vercelPull, projectLink), /VERCEL_ORG_ID: \$\{\{ needs\.verify-project-domain\.outputs\.account_id \}\}/);
   assert.match(migrationJob, /node scripts\/vercel-release-checks\.mjs verify-project-link/);
   assert.match(
