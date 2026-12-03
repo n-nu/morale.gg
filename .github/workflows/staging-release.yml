@@ -13,8 +13,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-alias-credential:
+    name: Verify Staging alias credential scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: staging
+    env:
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check alias access in the default account scope
+        run: |
+          set -euo pipefail
+          aliases=$(npx --yes vercel@68.2.0 alias list --limit 100)
+          if ! grep -Fq -- "$STAGING_DOMAIN" <<< "$aliases"; then
+            echo "Alias token cannot access the Staging alias in its default account scope."
+            exit 1
+          fi
+          echo "Alias token can access the Staging alias in its default account scope."
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_ALIAS_TOKEN }}
+
   migrate-and-deploy:
     name: Migrate and deploy Staging candidate
+    needs: verify-alias-credential
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: staging

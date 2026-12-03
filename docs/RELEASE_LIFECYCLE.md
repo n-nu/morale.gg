@@ -81,7 +81,7 @@ Vercel:
 4. Never place `STAGING_DATABASE_URL` or `PRODUCTION_DATABASE_URL` in Preview,
    repository variables, or application runtime environment scope.
 5. Use the project-scoped Vercel token for pull/build/candidate deployment and
-   a personal-account token only for assigning the Staging alias.
+   the alias token for a read-only account-scope check and final Staging alias.
 6. Keep Deployment Protection enabled. The GitHub Actions Trusted Source is
    configured for account `n-nu`, repository `n-nu/morale.gg`, workflow
    `Staging release`, branch `staging`, audience `https://github.com/n-nu`, and
@@ -134,9 +134,11 @@ Configured infrastructure:
 - All eight non-secret Staging variables are configured.
 - The Staging environment has `STAGING_DATABASE_URL`, `VERCEL_TOKEN`, and
   `VERCEL_ALIAS_TOKEN` configured; values were not read. The owner confirmed
-  the alias token is scoped to the Morale.gg Vercel team. The environment has
-  no required reviewers. Its deployment branch policy permits only `staging`,
-  and administrators cannot bypass it. The active Staging ruleset requires
+  the alias token was created for the Morale.gg Vercel team; its effective
+  access to the personal-account alias has not yet been verified. The release
+  now checks that access before migrations. The environment has no required
+  reviewers. Its deployment branch policy permits only `staging`, and
+  administrators cannot bypass it. The active Staging ruleset requires
   `CI / Quality`, `CI / Test`, and `CI / Build`, and prevents deletion and
   non-fast-forward updates; it requires zero approving reviews.
 - GitHub Actions workflow permissions default to read-only. The release
@@ -162,10 +164,11 @@ Configured infrastructure:
   scope because Vercel's `--scope` option selects teams.
 - The owner confirmed `STAGING_DATABASE_URL` uses the exact Staging endpoint,
   a direct non-pooled connection, and `morale_staging_migrator`; `VERCEL_TOKEN`
-  is scoped to the Morale.gg project. `VERCEL_ALIAS_TOKEN` is currently
-  team-scoped and must be replaced with a token created in the `moralegg`
-  personal-account context before alias activation. GitHub secret names were
-  verified without reading values.
+  is scoped to the Morale.gg project. The existing `VERCEL_ALIAS_TOKEN` value
+  has not been read. Its compatibility will be checked against the existing
+  Staging alias in the personal account's default scope before any migration;
+  retain it if that check passes. GitHub secret names were verified without
+  reading values.
 - The `staging.morale.gg` alias points to the Vercel deployment associated
   with Staging commit
   `3b9023864518a05dd5e45c32ec3b0e688a948836`. That source includes the
@@ -302,17 +305,20 @@ Staging secrets:
   permissions.
 - `VERCEL_TOKEN`: project-scoped token used for pull, build, and candidate
   deployment.
-- `VERCEL_ALIAS_TOKEN`: personal-account token created under the `moralegg`
-  account and used only to assign the Staging alias. Create/replace it from
-  that account context, choose the shortest practical expiry, and grant only
-  alias/domain permissions if Vercel offers that granularity. It must not be
-  exposed to the application runtime.
+- `VERCEL_ALIAS_TOKEN`: used for a read-only account-scope check before
+  migration and for assigning the Staging alias after smoke tests. Retain the
+  existing token if the pre-migration check confirms it can see the Staging
+  alias in the personal account's default scope. Replace it only after a failed
+  check is investigated and confirms a scope/permission mismatch. Any
+  replacement should use the shortest practical expiry and only alias/domain
+  permissions if Vercel offers that granularity. It must not be exposed to the
+  application runtime.
 
-To replace `VERCEL_ALIAS_TOKEN`, the owner should switch to the `moralegg`
-personal account in Vercel, create an account token from its Settings → Tokens
-page, then update the `VERCEL_ALIAS_TOKEN` secret under GitHub repository
-Settings → Environments → `staging`. Do not paste the token into chat, a
-workflow input, a repository file, or logs. Leave `VERCEL_TOKEN` unchanged.
+If replacement is required, the owner should switch to the `moralegg` personal
+account in Vercel, create an account token from its Settings → Tokens page,
+then update the `VERCEL_ALIAS_TOKEN` secret under GitHub repository Settings →
+Environments → `staging`. Do not paste the token into chat, a workflow input,
+a repository file, or logs. Leave `VERCEL_TOKEN` unchanged.
 
 Production environment variables use the `PRODUCTION_*` equivalents plus
 `PRODUCTION_DOMAIN`. Production secret `PRODUCTION_DATABASE_URL` is separate
@@ -330,19 +336,28 @@ Git deployment. Keep Preview Git deployments enabled for feature branches.
 
 Configure `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `STAGING_DOMAIN`, and the three
 Staging-only GitHub environment secrets. `VERCEL_TOKEN` is project-scoped and
-used for pull/build/deploy; `VERCEL_ALIAS_TOKEN` must be a personal-account
-token and is exposed only to the final alias step. The workflow passes
+used for pull/build/deploy; `VERCEL_ALIAS_TOKEN` must be able to access the
+personal account's Staging alias in its default scope and is exposed only to
+the read-only preflight and final alias step. The workflow passes
 `VERCEL_ORG_ID` only to the already-verified configuration pull; it does not
 pass that slug or an owner ID to build/deploy/alias as a CLI scope. The alias
 CLI's `--scope` option selects teams. Neither token is a Vercel application
 runtime variable. Keep Production Git promotion disabled.
 
+Before database preflight, the workflow uses `VERCEL_ALIAS_TOKEN` without an
+explicit scope to list aliases and confirms `STAGING_DOMAIN` is visible in the
+token's default account scope. This is read-only and does not expose the token.
+If the alias is not visible or the CLI check fails, the workflow stops before
+migrations and deployment; investigate the failure before deciding whether a
+replacement token is needed.
+
 The workflow pulls the branch-scoped Preview configuration using the
 configured project, verifies the linked project ID and owner metadata, then
 uses the project-scoped token and the linked project context for the
-exact-commit build and prebuilt candidate deployment. The personal-account
-alias token is isolated to activation after the protected-candidate smoke
-test and branch-tip check. Neither token is placed in application runtime
+exact-commit build and prebuilt candidate deployment. The default-scope alias
+access check uses the separate alias token before migration; final
+activation uses it again after the protected-candidate smoke test and
+branch-tip check. Neither token is placed in application runtime
 configuration.
 
 The candidate smoke test requires public routes to return HTTP 200 and
@@ -385,8 +400,9 @@ release. Immediately before execution:
 1. **Partially complete:** `STAGING_DATABASE_URL`, project-scoped
    `VERCEL_TOKEN`, and `VERCEL_ALIAS_TOKEN` are present in the GitHub `staging`
    environment. Secret names were verified; values remain unread and
-   undisclosed. The configured alias token is team-scoped and must be replaced
-   by the owner with a personal-account token before the next release attempt.
+   undisclosed. The release's first job checks whether the existing alias token
+   can see `STAGING_DOMAIN` in its default personal-account scope. Retain the
+   token if it passes; investigate any failure before considering replacement.
 2. **Completed:** Owner confirmed Preview uses Neon Preview, the Staging
    runtime override uses Neon Staging, and both use roles separate from the
    migration role.
