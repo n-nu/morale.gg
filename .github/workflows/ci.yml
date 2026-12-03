@@ -27,11 +27,36 @@ jobs:
       AUTH_SECRET: ci-only-local-verification-secret
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
+      - run: node --test scripts/check-migration-immutability.test.mjs
+        if: github.event_name == 'pull_request'
+      - run: node --test scripts/release-lifecycle.test.mjs scripts/release-smoke.test.mjs scripts/vercel-release-checks.test.mjs scripts/vercel-runtime-log-summary.test.mjs
+        if: github.event_name == 'pull_request'
+      - name: Check committed migrations
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Run the protected base's checker, not a checker modified by this PR.
+          if git cat-file -e "$BASE_SHA:scripts/check-migration-immutability.mjs" 2>/dev/null; then
+            git show "$BASE_SHA:scripts/check-migration-immutability.mjs" > "$RUNNER_TEMP/check-migrations.mjs"
+          elif git cat-file -e "origin/staging:scripts/check-migration-immutability.mjs" 2>/dev/null; then
+            git show "origin/staging:scripts/check-migration-immutability.mjs" > "$RUNNER_TEMP/check-migrations.mjs"
+          else
+            cp scripts/check-migration-immutability.mjs "$RUNNER_TEMP/check-migrations.mjs"
+          fi
+          node "$RUNNER_TEMP/check-migrations.mjs" "$BASE_SHA" HEAD
+          # A release branch may have migrations absent from the PR's base.
+          node "$RUNNER_TEMP/check-migrations.mjs" origin/staging HEAD --allow-missing
+          node "$RUNNER_TEMP/check-migrations.mjs" origin/main HEAD --allow-missing
       - run: npm ci
+      - run: npx tsx --conditions react-server --test src/lib/staging-runtime-identity.test.ts
+        if: github.event_name == 'pull_request'
       - run: npm run db:validate
       - run: npm run db:generate
       - run: npx next typegen
@@ -75,6 +100,7 @@ jobs:
       - run: npm run db:generate
       - run: npm run db:migrate:deploy
       - run: npx prisma migrate status
+      - run: MIGRATION_TEST_DATABASE_URL="$DATABASE_URL" node --test scripts/migration-reconciliation.test.mjs
       - run: npm run demo:reset -- --confirm-demo-reset
       - run: npm test
 

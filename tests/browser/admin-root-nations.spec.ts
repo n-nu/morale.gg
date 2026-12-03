@@ -60,7 +60,7 @@ test.describe("Website administration dashboard", () => {
     const nationName = `QA Root Nation ${Date.now()}`;
     let nationHref = "";
     try {
-      await expect(page.getByRole("heading", { name: "Platform overview" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Admin Dashboard" })).toBeVisible();
       await page.getByRole("link", { name: "Root Nations" }).click();
       await page.waitForURL("**/admin/root-nations");
       await expect(page.getByRole("heading", { name: "Root Nations", level: 1 })).toBeVisible();

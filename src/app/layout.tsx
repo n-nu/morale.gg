@@ -7,7 +7,8 @@ import "./globals.css";
 
 import { AuthNav } from "./auth-nav";
 import { NavLink } from "./nav-link";
-import { hasValidStagingAccessSession, isStagingAccessEnabled, STAGING_ACCESS_COOKIE } from "@/lib/staging-access";
+import { hasValidStagingAccessSession, isStagingAccessEnabled, isStagingAccessRequired, STAGING_ACCESS_COOKIE } from "@/lib/staging-access";
+import { isCurrentUserWebsiteAdmin } from "@/lib/website-admin";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -28,10 +29,12 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   if (isStagingAccessEnabled()) {
     const requestHeaders = await headers();
-    if (requestHeaders.get("x-staging-public-route") !== "true") {
+    if (requestHeaders.get("x-staging-public-route") !== "true" && await isStagingAccessRequired()) {
       const cookieStore = await cookies();
       const token = cookieStore.get(STAGING_ACCESS_COOKIE)?.value;
-      if (!(await hasValidStagingAccessSession(token))) redirect("/staging-access");
+      if (!(await hasValidStagingAccessSession(token)) && !(await isCurrentUserWebsiteAdmin())) {
+        redirect("/staging-access");
+      }
     }
   }
   return (

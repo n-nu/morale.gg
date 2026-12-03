@@ -70,6 +70,7 @@ test("history pagination preserves profile filters and uses independent page par
         assists: 1,
         killDeathRatio: { numerator: 4, denominator: 2, state: "RATIO", value: 2, display: "2" },
         killAssistDeathRatio: { numerator: 5, denominator: 2, state: "RATIO", value: 2.5, display: "2.5" },
+        invalidated: false,
       }],
       page: 1,
       pageSize: 50,

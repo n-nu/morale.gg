@@ -96,7 +96,7 @@ test("an empty branch explains itself and offers the other windows", () => {
   const html = render({ unitType: "CAVALRY" });
   assert.match(html, /No Cavalry players with finalized results in the last 14 days\./);
   assert.match(html, /href="\/leaderboard\?window=30d&amp;type=cavalry"[^>]*>last 30 days</);
-  assert.match(html, /href="\/leaderboard\?window=all-time&amp;type=cavalry"[^>]*>all time</);
+  assert.match(html, /href="\/leaderboard\?window=entire-update&amp;type=cavalry"[^>]*>entire update</);
   assert.doesNotMatch(html, /<table/);
   assert.match(render({ unitType: "CAVALRY", window: "all-time" }), /finalized results on record\./);
 });

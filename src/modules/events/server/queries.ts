@@ -11,15 +11,19 @@ export type { Event };
  * All events, soonest scheduled date first. Public read-side data; callers
  * decide presentation (e.g. splitting upcoming from past).
  */
-export async function listEvents(): Promise<Event[]> {
+export async function listEvents(): Promise<Array<Event & { gameVersion: { id: string; name: string; shortLabel: string | null } }>> {
   return prisma.event.findMany({
     orderBy: { scheduledAt: "asc" },
+    include: { gameVersion: { select: { id: true, name: true, shortLabel: true } } },
   });
 }
 
-export async function getEventById(eventId: string): Promise<Event | null> {
+export async function getEventById(
+  eventId: string,
+): Promise<(Event & { gameVersion: { id: string; name: string; shortLabel: string | null } }) | null> {
   return prisma.event.findUnique({
     where: { id: eventId },
+    include: { gameVersion: { select: { id: true, name: true, shortLabel: true } } },
   });
 }
 

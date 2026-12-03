@@ -6,9 +6,12 @@ import { prisma } from "@/lib/prisma";
 
 export type EffectiveFinalizedAuditObservation = {
   auditId: string;
+  gameVersionId: string;
   atomicEventUnitId: string;
   eventId: string;
   eventParticipationId: string;
+  eventDurationMinutes: number | null;
+  eventType: string;
   representedUnitId: string;
   atomicUnitName: string | null;
   side: BattlefieldSide | null;
@@ -29,6 +32,14 @@ export type EffectiveFinalizedAuditObservation = {
   }>;
   roles: Array<{ gamePlayerId: string; role: "COMMANDER" | "FLAG_BEARER" }>;
   commanderGamePlayerId: string | null;
+  statValues: Array<{
+    statDefinitionId: string;
+    key: string;
+    label: string;
+    sortOrder: number;
+    displayGroup: string | null;
+    value: number;
+  }>;
 };
 
 export type EffectiveFinalizedAuditRankerAggregate = {
@@ -114,20 +125,26 @@ function getCommandGroupDescendants(
 
 export async function getEffectiveFinalizedAuditObservations(
   eventIds: readonly string[],
+  gameVersionId?: string,
 ): Promise<EffectiveFinalizedAuditSource> {
   const selectedEventIds = normalizedIds(eventIds);
   if (selectedEventIds.length === 0) {
     return { observations: [], rankerAggregates: [], commandGroupDescendants: [] };
   }
+  const auditVersionFilter = gameVersionId
+    ? Prisma.sql` AND audit."gameVersionId" = ${gameVersionId}`
+    : Prisma.empty;
 
   const [audits, groups, rankerRows] = await Promise.all([
     prisma.audit.findMany({
       where: {
         lifecycle: "FINAL",
+        ...(gameVersionId ? { gameVersionId } : {}),
         atomicEventUnit: { eventParticipation: { eventId: { in: selectedEventIds } } },
       },
       select: {
         id: true,
+        gameVersionId: true,
         atomicEventUnitId: true,
         unitType: true,
         tickets: true,
@@ -140,7 +157,15 @@ export async function getEffectiveFinalizedAuditObservations(
             name: true,
             side: true,
             isMandatory: true,
-            eventParticipation: { select: { id: true, eventId: true, unitId: true, unit: { select: { name: true } } } },
+            eventParticipation: {
+              select: {
+                id: true,
+                eventId: true,
+                unitId: true,
+                unit: { select: { name: true } },
+                event: { select: { durationMinutes: true, eventType: true } },
+              },
+            },
           },
         },
         playerResults: {
@@ -153,6 +178,16 @@ export async function getEffectiveFinalizedAuditObservations(
         },
         roles: {
           select: { role: true, player: { select: { playerId: true } } },
+        },
+        statValues: {
+          select: {
+            statDefinitionId: true,
+            value: true,
+            statDefinition: {
+              select: { key: true, label: true, sortOrder: true, displayGroup: true },
+            },
+          },
+          orderBy: { statDefinitionId: "asc" },
         },
       },
       orderBy: { id: "asc" },
@@ -190,6 +225,7 @@ export async function getEffectiveFinalizedAuditObservations(
         WHERE audit."lifecycle" = 'FINAL'::"AuditLifecycle"
           AND audit."unitType" IS NOT NULL
           AND participation."eventId" IN (${Prisma.join(selectedEventIds)})
+          ${auditVersionFilter}
         GROUP BY player."playerId", audit."unitType"
       ), event_totals AS (
         SELECT
@@ -207,6 +243,7 @@ export async function getEffectiveFinalizedAuditObservations(
         WHERE audit."lifecycle" = 'FINAL'::"AuditLifecycle"
           AND audit."unitType" IS NOT NULL
           AND participation."eventId" IN (${Prisma.join(selectedEventIds)})
+          ${auditVersionFilter}
         GROUP BY player."playerId"
       )
       SELECT
@@ -228,9 +265,12 @@ export async function getEffectiveFinalizedAuditObservations(
       const roles = audit.roles.map(({ player, role }) => ({ gamePlayerId: player.playerId, role }));
       return {
         auditId: audit.id,
+        gameVersionId: audit.gameVersionId,
         atomicEventUnitId: audit.atomicEventUnitId,
         eventId: audit.atomicEventUnit.eventParticipation.eventId,
         eventParticipationId: audit.atomicEventUnit.eventParticipation.id,
+        eventDurationMinutes: audit.atomicEventUnit.eventParticipation.event?.durationMinutes ?? null,
+        eventType: audit.atomicEventUnit.eventParticipation.event?.eventType ?? "",
         representedUnitId: audit.atomicEventUnit.eventParticipation.unitId,
         atomicUnitName: audit.atomicEventUnit.name,
         side: audit.atomicEventUnit.side,
@@ -251,6 +291,14 @@ export async function getEffectiveFinalizedAuditObservations(
         })),
         roles,
         commanderGamePlayerId: roles.find(({ role }) => role === "COMMANDER")?.gamePlayerId ?? null,
+        statValues: (audit.statValues ?? []).map((entry) => ({
+          statDefinitionId: entry.statDefinitionId,
+          key: entry.statDefinition.key,
+          label: entry.statDefinition.label,
+          sortOrder: entry.statDefinition.sortOrder,
+          displayGroup: entry.statDefinition.displayGroup,
+          value: entry.value,
+        })),
       };
     }),
     rankerAggregates: rankerRows.map((row) => ({

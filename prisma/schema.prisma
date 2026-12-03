@@ -26,6 +26,23 @@ model User {
   auditDrafts Audit[] @relation("AuditCreator")
   proposedEventResults EventResult[] @relation("EventResultProposer")
   reviewedEventResults EventResult[] @relation("EventResultReviewer")
+  communityAdministratorAssignments CommunityAdministratorAssignment[]
+  communityAdministratorActions CommunityModerationAction[] @relation("ModerationActor")
+  moderationRegistryEntries PlayerModerationRegistryEntry[]
+}
+
+model CommunityAdministratorAssignment {
+  id         String   @id @default(cuid())
+  userId     String
+  rank       Int
+  appointedAt DateTime @default(now())
+  revokedAt  DateTime?
+  appointedByUserId String
+  revokedByUserId String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([revokedAt, rank, userId])
+  @@index([rank])
 }
 
 model Account {
@@ -49,7 +66,10 @@ model Session {
   sessionToken String   @unique
   userId       String
   expires      DateTime
+  lastSeenAt   DateTime?
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([lastSeenAt])
 }
 
 model VerificationToken {
@@ -90,10 +110,19 @@ model StagingAccessSession {
   @@index([expiresAt])
 }
 
+model StagingAccessSettings {
+  id              String   @id @default("staging")
+  enabled         Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+  updatedByUserId String?
+}
+
 model Event {
   id          String                @id @default(cuid())
   name        String
   scheduledAt DateTime
+  gameVersionId String @default(dbgenerated())
+  gameVersion GameVersion @relation(fields: [gameVersionId], references: [id], onDelete: Restrict)
   rallyMinutesBeforeStart Int       @default(0)
   durationMinutes Int?
   eventType   String
@@ -113,8 +142,40 @@ model Event {
   authorizedUsers EventAuthorizedUser[]
   commandGroups EventCommandGroup[]
   resultRecords EventResult[]
+  moderationInvalidations PlayerEventInvalidation[]
 
   @@index([ownerUserId])
+  @@index([gameVersionId, scheduledAt])
+}
+
+model GameVersion {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  shortLabel    String?
+  effectiveAt   DateTime @unique
+  description   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  events        Event[]
+  audits        Audit[]
+  statDefinitions GameStatDefinition[]
+}
+
+model GameStatDefinition {
+  id            String @id @default(cuid())
+  gameVersionId String
+  key           String
+  label         String
+  sortOrder     Int @default(0)
+  displayGroup  String?
+  active        Boolean @default(true)
+  notes         String?
+  gameVersion   GameVersion @relation(fields: [gameVersionId], references: [id], onDelete: Restrict)
+  values        AuditStatValue[]
+
+  @@unique([gameVersionId, key])
+  @@unique([id, gameVersionId])
+  @@index([gameVersionId, sortOrder])
 }
 
 enum EventInvitePolicy {
@@ -236,6 +297,11 @@ model Player {
   auditRoles       AuditRoleAssignment[]
   commandedEventGroups EventCommandGroup[] @relation("EventGroupCommander")
   awardGrants      PlayerAwardGrant[]
+  blacklistRecords PlayerBlacklist[]
+  moderationNotes  PlayerModerationNote[]
+  invalidations    PlayerEventInvalidation[]
+  moderationActions CommunityModerationAction[]
+  moderationRegistryEntry PlayerModerationRegistryEntry?
 
   @@index([robloxSyncedAt])
 }
@@ -260,6 +326,7 @@ enum AuditRoleAssignmentRole {
 model Audit {
   id                  String             @id @default(cuid())
   atomicEventUnitId   String             @unique
+  gameVersionId       String             @default(dbgenerated())
   createdByUserId     String
   lifecycle           AuditLifecycle     @default(DRAFT)
   rawData             String?
@@ -272,12 +339,28 @@ model Audit {
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   atomicEventUnit     AtomicEventUnit    @relation(fields: [atomicEventUnitId], references: [id], onDelete: Restrict)
+  gameVersion         GameVersion        @relation(fields: [gameVersionId], references: [id], onDelete: Restrict)
   creator             User               @relation("AuditCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
   playerResults       AuditPlayerResult[]
   roles               AuditRoleAssignment[]
+  statValues          AuditStatValue[]
 
+  @@unique([id, gameVersionId])
+  @@index([gameVersionId])
   @@index([createdByUserId])
   @@index([lifecycle])
+}
+
+model AuditStatValue {
+  auditId          String
+  gameVersionId    String
+  statDefinitionId String
+  value            Int
+  audit            Audit @relation(fields: [auditId, gameVersionId], references: [id, gameVersionId], onDelete: Restrict)
+  statDefinition   GameStatDefinition @relation(fields: [statDefinitionId, gameVersionId], references: [id, gameVersionId], onDelete: Restrict)
+
+  @@id([auditId, statDefinitionId])
+  @@index([statDefinitionId])
 }
 
 model AuditPlayerResult {
@@ -467,6 +550,127 @@ model UnitAwardGrant {
 
   @@id([awardId, unitId])
   @@index([unitId])
+}
+
+enum BlacklistClassification {
+  CHEATING
+  OTHER
+}
+
+enum CommunityModerationActionType {
+  ADMINISTRATOR_APPOINTED
+  ADMINISTRATOR_RANK_CHANGED
+  ADMINISTRATOR_REVOKED
+  PLAYER_BLACKLISTED
+  PLAYER_UNBLACKLISTED
+  PLAYER_BLACKLIST_EDITED
+  PLAYER_NOTES_UPDATED
+  PLAYER_NOTES_CLEARED
+  PLAYER_EVENT_INVALIDATED
+  PLAYER_EVENT_RESTORED
+  PLAYER_REGISTRY_ADDED
+  PLAYER_REGISTRY_ARCHIVED
+  PLAYER_REGISTRY_RESTORED
+}
+
+enum CommunityActionAuthority {
+  DEVELOPER
+  COMMUNITY_ADMINISTRATOR
+}
+
+model PlayerModerationRegistryEntry {
+  playerId      String   @id
+  addedAt       DateTime @default(now())
+  addedByUserId String?
+  archivedAt    DateTime?
+  player        Player   @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  addedBy       User?    @relation(fields: [addedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([archivedAt, addedAt, playerId])
+}
+
+model PlayerBlacklist {
+  id             String                  @id @default(cuid())
+  playerId       String
+  classification BlacklistClassification
+  reason         String
+  evidenceUrl    String?
+  effectiveAt    DateTime                @default(now())
+  expiresAt      DateTime?
+  removedAt      DateTime?
+  actorUserId    String
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+  player         Player                  @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  actions        CommunityModerationAction[]
+
+  @@index([playerId, effectiveAt])
+  @@index([playerId, removedAt, expiresAt])
+  @@index([classification, effectiveAt])
+  @@index([actorUserId])
+}
+
+model PlayerModerationNote {
+  id             String   @id @default(cuid())
+  playerId       String
+  revision       Int
+  content        String
+  actorUserId    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  player         Player   @relation(fields: [playerId], references: [id], onDelete: Restrict)
+
+  @@unique([playerId, revision])
+  @@index([playerId, createdAt])
+  @@index([actorUserId])
+}
+
+model PlayerEventInvalidation {
+  id            String   @id @default(cuid())
+  playerId      String
+  eventId       String
+  reason        String
+  invalidatedAt DateTime @default(now())
+  restoredAt    DateTime?
+  actorUserId   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  player        Player   @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  event         Event    @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  actions       CommunityModerationAction[]
+
+  @@unique([playerId, eventId])
+  @@index([playerId, restoredAt])
+  @@index([eventId])
+  @@index([actorUserId])
+}
+
+model CommunityModerationAction {
+  id                String                         @id @default(cuid())
+  actorUserId       String
+  actorAuthority    CommunityActionAuthority
+  actorRank         Int?
+  playerId          String?
+  targetUserId      String?
+  blacklistId       String?
+  invalidationId    String?
+  actionType        CommunityModerationActionType
+  reason            String
+  previousState     Json?
+  resultingState    Json?
+  eventIds          String[]                        @default([])
+  createdAt         DateTime                        @default(now())
+  actor             User                            @relation("ModerationActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  player            Player?                         @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  blacklist         PlayerBlacklist?                @relation(fields: [blacklistId], references: [id], onDelete: Restrict)
+  invalidation      PlayerEventInvalidation?        @relation(fields: [invalidationId], references: [id], onDelete: Restrict)
+
+  @@index([actorUserId, createdAt])
+  @@index([playerId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([actionType, createdAt])
+  @@index([blacklistId])
+  @@index([invalidationId])
 }
 
 enum Permission {

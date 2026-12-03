@@ -336,6 +336,12 @@ function PlayerHistory({
         {history.rows.map((row) => (
           <li key={row.auditId} className="space-y-2.5 py-3">
             <HistoryDate value={row.occurredAt} />
+            {row.invalidated ? (
+              <p className="flex items-center gap-1.5 text-xs font-bold text-red-300" role="status">
+                <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current text-[10px]">i</span>
+                Recorded performance invalidated and excluded from competitive Player statistics.
+              </p>
+            ) : null}
             <div className="flex min-w-0 flex-wrap items-center gap-3">
               <UnitLink unitId={row.unitId} fallbackName={row.unitName} unitsById={unitsById} />
               <EventPill eventId={row.eventId} occurredAt={row.occurredAt} eventsById={eventsById} />
@@ -350,7 +356,7 @@ function PlayerHistory({
               ] as [string, number | ReactNode][]).map(([label, value]) => (
                 <div key={label}>
                   <dt className="text-[9px] font-bold uppercase tracking-wide text-muted">{label}</dt>
-                  <dd className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">{typeof value === "number" ? formatMetric(value) : value}</dd>
+                  <dd className={`mt-0.5 text-sm font-semibold tabular-nums ${row.invalidated ? "text-red-300" : "text-foreground"}`}>{typeof value === "number" ? formatMetric(value) : value}</dd>
                 </div>
               ))}
             </dl>
@@ -369,7 +375,7 @@ function PlayerHistory({
           </thead>
           <tbody>
             {history.rows.map((row) => (
-              <tr key={row.auditId} className="border-t border-edge/70 transition-colors hover:bg-surface-2/60">
+              <tr key={row.auditId} className={`border-t border-edge/70 transition-colors hover:bg-surface-2/60 ${row.invalidated ? "text-red-300" : ""}`}>
                 <th scope="row" className="py-2 pr-3 text-left font-normal"><HistoryDate value={row.occurredAt} /></th>
                 <td className="px-3 py-2"><UnitLink unitId={row.unitId} fallbackName={row.unitName} unitsById={unitsById} /></td>
                 <td className="px-3 py-2"><EventPill eventId={row.eventId} occurredAt={row.occurredAt} eventsById={eventsById} /></td>

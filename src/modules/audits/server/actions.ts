@@ -56,6 +56,18 @@ function numericFormValue(data: FormData, name: string): number {
   return value === "" ? Number.NaN : Number(value);
 }
 
+function dynamicStatFormValues(data: FormData) {
+  return [...data.entries()].flatMap(([name, value]) => {
+    const match = /^stat:(.+)$/u.exec(name);
+    if (!match) return [];
+    const text = typeof value === "string" ? value.trim() : "";
+    return [{
+      statDefinitionId: match[1],
+      value: text === "" ? Number.NaN : Number(text),
+    }];
+  });
+}
+
 export async function createAtomicEventUnitAction(data: FormData) {
   const userId = await getAuthenticatedUserId();
   if (userId === null) throw new Error("Sign in to manage companies.");
@@ -221,6 +233,7 @@ export async function submitAuditAction(
         flagCaptures: numericFormValue(data, "flagCaptures"),
         flagLosses: numericFormValue(data, "flagLosses"),
         stars: numericFormValue(data, "stars"),
+        statValues: dynamicStatFormValues(data),
         roles: [
           { playerId: commanderPlayerId, role: "COMMANDER" },
           ...(flagBearerPlayerId ? [{ playerId: flagBearerPlayerId, role: "FLAG_BEARER" as const }] : []),

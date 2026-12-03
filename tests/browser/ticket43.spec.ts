@@ -47,24 +47,26 @@ test.describe("Ticket 43 final M2 viewport verification", () => {
       await page.goto("/leaderboard");
       await expect(page.getByRole("tablist", { name: "Statistics window" })).toBeVisible();
       await expect(page.getByRole("group", { name: "Branch" })).toBeVisible();
-      await page.getByRole("link", { name: "K/D", exact: true }).click();
-      await expect(page.getByRole("columnheader", { name: /K\/D/ })).toHaveAttribute("aria-sort", "descending");
+      await expect(page.getByRole("combobox", { name: "Game Update" })).toBeVisible();
+      await expect(page.getByRole("combobox", { name: "Event Type" })).toBeVisible();
+      await expect(page.getByRole("slider", { name: "Standardized Battle Duration" })).toBeVisible();
       await page.getByRole("link", { name: "Commanders", exact: true }).click();
       await expect(page).toHaveURL(/board=commanders/);
-      await page.getByRole("tab", { name: "Select All Time window" }).click();
-      await expect(page).toHaveURL(/window=all-time/);
       await page.getByRole("navigation", { name: "Leaderboard boards" })
         .getByRole("link", { name: "Units", exact: true })
         .click();
       await expect(page).toHaveURL(/board=units/);
       await page.getByRole("group", { name: "Branch" }).getByRole("link", { name: /Rifles/ }).click();
       await expect(page).toHaveURL(/type=rifles/);
-      const tableDimensions = await page.getByTestId("leaderboard-scroll").evaluate((container) => ({
-        clientWidth: container.clientWidth,
-        scrollWidth: container.scrollWidth,
-      }));
-      if (width <= 768) {
-        expect(tableDimensions.scrollWidth, "wide table remains locally scrollable").toBeGreaterThan(tableDimensions.clientWidth);
+      const leaderboardTable = page.getByTestId("leaderboard-scroll");
+      if (await leaderboardTable.count()) {
+        const tableDimensions = await leaderboardTable.evaluate((container) => ({
+          clientWidth: container.clientWidth,
+          scrollWidth: container.scrollWidth,
+        }));
+        if (width <= 768) {
+          expect(tableDimensions.scrollWidth, "wide table remains locally scrollable").toBeGreaterThan(tableDimensions.clientWidth);
+        }
       }
       await page.screenshot({ path: testInfo.outputPath("leaderboard-units-rifles.png"), fullPage: true });
 

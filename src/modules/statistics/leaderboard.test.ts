@@ -45,7 +45,16 @@ function audit(
       name: null,
       side: "ATTACKER",
       isMandatory: true,
-      eventParticipation: { id: `participation-${id}`, eventId, unitId, unit: { name: unitName } },
+      eventParticipation: {
+        id: `participation-${id}`,
+        eventId,
+        unitId,
+        unit: { name: unitName },
+        event: {
+          durationMinutes: eventId === "recent" ? 35 : 60,
+          eventType: "Grand Battle",
+        },
+      },
     },
     playerResults: results.map(({ playerId, name, kills, deaths, assists }) => ({ kills, deaths, assists, player: { playerId, name } })),
     roles: commander ? [{ role: "COMMANDER", player: { playerId: commander } }] : [],
@@ -93,6 +102,7 @@ function installSource({ withEvents = true } = {}) {
       playerId,
       robloxUsername: playerId === "p-named" ? "RobloxNey" : null,
       robloxAvatarUrl: null,
+      blacklistRecords: [],
     })),
   });
   Object.defineProperty(prisma.event, "findMany", {
@@ -161,7 +171,8 @@ test("Players board is branch-partitioned and presents cached Roblox identity", 
   }, "missing Roblox metadata falls back to the stable Player ID in presentation");
 
   const named = playerRow(regular, "p-named").metrics;
-  assert.deepEqual(named.kills, { kind: "count", value: 10 });
+  assert.equal(named.kills.kind, "canonical");
+  assert.equal(named.kills.kind === "canonical" && named.kills.qualifyingEventCount, 1);
   assert.deepEqual(named.audits, { kind: "count", value: 1 });
   assert.equal(named.kd.kind === "ratio" && named.kd.ratio.display, "5");
 
@@ -173,7 +184,8 @@ test("Players board is branch-partitioned and presents cached Roblox identity", 
 
   const allTime = await getLeaderboard("players", "all-time", NOW);
   const pooled = playerRow(partition(allTime, "REGULAR"), "p-named").metrics;
-  assert.deepEqual(pooled.kills, { kind: "count", value: 30 });
+  assert.equal(pooled.kills.kind, "canonical");
+  assert.equal(pooled.kills.kind === "canonical" && pooled.kills.qualifyingEventCount, 2);
   assert.equal(pooled.kd.kind === "ratio" && pooled.kd.ratio.display, "10", "ratios pool raw totals (30 ÷ 3), not per-window ratios");
   assert.deepEqual(pooled.killsPerAudit, { kind: "average", value: 15 });
 });
@@ -199,7 +211,7 @@ test("Commander, General, and Unit boards reuse their readers' semantics", async
   const highland = partition(units, "REGULAR")[0];
   assert.deepEqual(highland.subject, { kind: "unit", unitId: "unit-a", unitName: "42nd Highland" });
   assert.deepEqual(highland.metrics.audits, { kind: "count", value: 2 });
-  assert.deepEqual(highland.metrics.kills, { kind: "count", value: 33 });
+  assert.equal(highland.metrics.kills.kind, "canonical");
   assert.equal(highland.metrics.kd.kind === "ratio" && highland.metrics.kd.ratio.display, "11");
   const recentUnits = await getLeaderboard("units", "14d", NOW);
   assert.deepEqual(partition(recentUnits, "REGULAR")[0].metrics.audits, { kind: "count", value: 1 }, "the window excludes the old Audit");

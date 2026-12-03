@@ -41,7 +41,7 @@ function MapPin() {
   );
 }
 
-function EventCard({ event }: { event: Event }) {
+function EventCard({ event }: { event: Event & { gameVersion: { id: string; name: string; shortLabel: string | null } } }) {
   const type = eventTypeStyle(event.eventType);
   const art = bannerArtFor(event.map, event.name);
   const sideLabels = [event.attackerName, event.defenderName].filter(
@@ -93,6 +93,7 @@ function EventCard({ event }: { event: Event }) {
             <LocalDateTime iso={event.scheduledAt.toISOString()} />
           </span>
           <span>{formatEventScheduleSummary(event.rallyMinutesBeforeStart, event.durationMinutes)}</span>
+          <span className="truncate text-xs text-muted">Game Update: {event.gameVersion.name}</span>
           {sideLabels.length > 0 ? (
             <span className="min-w-0 break-words">
               {sideLabels.length === 2

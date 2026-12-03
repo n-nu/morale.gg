@@ -6,6 +6,7 @@ import type {
   EventBattleGroup,
   EventBattleSide,
   EventBattleSideSummary,
+  EventBattleDynamicStat,
 } from "@/modules/statistics/event-battle";
 import { PlayerIdentity } from "@/modules/players/components/player-identity";
 import type { PlayerIdentityPresentation } from "@/modules/players/identity";
@@ -141,6 +142,15 @@ function formatMetric(value: number) {
   return value.toFixed(2).replace(/\.?0+$/, "");
 }
 
+function formatDynamicStat(
+  definition: EventBattleDynamicStat,
+  values: EventBattleDynamicStat[] | undefined,
+): string {
+  const observed = values?.find(({ definitionId }) => definitionId === definition.definitionId);
+  if (!observed) return "—";
+  return String(observed.value);
+}
+
 function atomicUnitsInGroups(groups: EventBattleGroup[]): EventBattleAtomicUnit[] {
   return groups.flatMap((group) => [
     ...group.atomicUnits,
@@ -209,10 +219,12 @@ export function PublicEventStatistics({
   groups,
   ungroupedAtomicUnits,
   sideSummaries,
+  dynamicDefinitions = [],
 }: {
   groups: EventBattleGroup[];
   ungroupedAtomicUnits: EventBattleAtomicUnit[];
   sideSummaries: Record<EventBattleSide, EventBattleSideSummary | null>;
+  dynamicDefinitions?: EventBattleDynamicStat[];
 }) {
   const companies = [
     ...ungroupedAtomicUnits,
@@ -247,9 +259,15 @@ export function PublicEventStatistics({
                 <th scope="col" className="px-3 py-2.5">Deaths</th>
                 <th scope="col" className="px-3 py-2.5">Assists</th>
                 <th scope="col" className="px-3 py-2.5">K/D</th>
+                <th scope="col" className="px-3 py-2.5">Tickets</th>
                 <th scope="col" className="px-3 py-2.5">Flag Captures</th>
                 <th scope="col" className="px-3 py-2.5">Flag Losses</th>
                 <th scope="col" className="px-3 py-2.5">Stars</th>
+                {dynamicDefinitions.map((definition) => (
+                  <th key={definition.definitionId} scope="col" className="px-3 py-2.5">
+                    {definition.label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-edge/70">
@@ -277,9 +295,15 @@ export function PublicEventStatistics({
                       <LeaderboardMetric value={summary?.assists ?? null} average={summary?.averagesPerPlayer?.assists} label="Assists" />
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{summary ? ratioDisplay(summary.kdr) : "—"}</td>
+                    <td className="px-3 py-2.5 tabular-nums">{summary?.tickets ?? "—"}</td>
                     <td className="px-3 py-2.5 tabular-nums">{summary?.flagCaptures ?? "—"}</td>
                     <td className="px-3 py-2.5 tabular-nums">{summary?.flagLosses ?? "—"}</td>
                     <td className="px-3 py-2.5 tabular-nums">{summary?.stars ?? "—"}</td>
+                    {dynamicDefinitions.map((definition) => (
+                      <td key={definition.definitionId} className="px-3 py-2.5 tabular-nums">
+                        {formatDynamicStat(definition, summary?.dynamicStats)}
+                      </td>
+                    ))}
                   </tr>
                 );
               })}
@@ -313,8 +337,16 @@ function PlayerResults({ unit }: { unit: EventBattleAtomicUnit }) {
                 robloxUsername: player.robloxUsername,
                 robloxAvatarUrl: player.robloxAvatarUrl,
               }}
-              className="min-w-0 break-words font-medium text-body-soft underline decoration-edge-strong underline-offset-2 hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+              className={`min-w-0 break-words font-medium underline decoration-edge-strong underline-offset-2 hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold ${player.blacklisted || player.invalidated ? "text-red-300" : "text-body-soft"}`}
             />
+            {player.invalidated ? (
+              <span className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-red-300">
+                <span aria-hidden="true" className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-current text-[9px]">i</span>
+                Recorded performance invalidated
+              </span>
+            ) : player.blacklisted ? (
+              <span className="mt-0.5 text-[10px] text-muted">Currently blacklisted by community administration</span>
+            ) : null}
             {player.role ? (
               <span className="text-[10px] text-muted">
                 {player.role === "COMMANDER" ? "Commander" : "Flag Bearer"}

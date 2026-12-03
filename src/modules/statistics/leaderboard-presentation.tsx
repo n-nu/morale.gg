@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { PlayerIdentity } from "@/modules/players/components/player-identity";
@@ -13,6 +16,7 @@ import {
   formatLeaderboardMetric,
   leaderboardHref,
   rankLeaderboardRows,
+  filterLeaderboardRowsByEventThreshold,
   type LeaderboardColumn,
   type LeaderboardData,
   type LeaderboardMetric,
@@ -62,6 +66,17 @@ function BoardTabs({ query }: { query: LeaderboardQuery }) {
 function BranchFilter({ query, data }: { query: LeaderboardQuery; data: LeaderboardData }) {
   return (
     <div role="group" aria-label="Branch" className="flex flex-wrap gap-2">
+      <Link
+        href={leaderboardHref(query, { unitType: "ALL" })}
+        aria-current={query.unitType === "ALL" ? "true" : undefined}
+        className={
+          query.unitType === "ALL"
+            ? "inline-flex min-h-9 items-center rounded-full bg-gold px-3.5 text-[13px] font-bold text-gold-ink"
+            : "inline-flex min-h-9 items-center rounded-full border border-edge-strong bg-surface px-3.5 text-[13px] font-semibold text-foreground"
+        }
+      >
+        All Unit Types
+      </Link>
       {LEADERBOARD_UNIT_TYPES.map((unitType) => {
         const count = data.partitions.find((partition) => partition.unitType === unitType)?.rows.length ?? 0;
         const active = unitType === query.unitType;
@@ -111,9 +126,13 @@ function SubjectCell({ subject }: { subject: LeaderboardSubject }) {
   );
 }
 
-function MetricCell({ metric }: { metric: LeaderboardMetric | undefined }) {
+function MetricCell({ metric, standardizedMinutes = 1 }: { metric: LeaderboardMetric | undefined; standardizedMinutes?: number }) {
   if (metric === undefined) return <span className="text-faint">—</span>;
-  const text = formatLeaderboardMetric(metric);
+  const text = formatLeaderboardMetric(metric, standardizedMinutes);
+  if (metric.kind === "canonical") {
+    const label = `${metric.qualifyingEventCount} qualifying Events · ${metric.validObservationCount} valid observations`;
+    return <span title={label} aria-label={`${text} (${label})`}>{text}</span>;
+  }
   if (metric.kind !== "ratio") return <>{text}</>;
   const raw = describeRatio(metric.ratio);
   const label = metric.ratio.state === "ZERO_DENOMINATOR" ? `${raw}, no deaths` : raw;
@@ -144,16 +163,30 @@ function SortHeader({ column, query }: { column: LeaderboardColumn; query: Leade
 function LeaderboardTable({
   rows,
   query,
+  dynamicDefinitions = [],
+  standardizedMinutes = 1,
 }: {
   rows: RankedLeaderboardRow[];
   query: LeaderboardQuery;
+  dynamicDefinitions?: NonNullable<LeaderboardData["dynamicDefinitions"]>;
+  standardizedMinutes?: number;
 }) {
   const definition = LEADERBOARD_BOARD_DEFINITIONS[query.board];
+  const columns: LeaderboardColumn[] = [
+    ...definition.columns,
+    ...dynamicDefinitions
+      .filter(() => query.board !== "players")
+      .map((stat) => ({
+        key: `dynamic:${stat.id}`,
+        label: stat.label,
+        description: `Canonical equal-Event per-minute rate for ${stat.label}`,
+      })),
+  ];
   return (
     <div className="overflow-x-auto border-y border-edge" data-testid="leaderboard-scroll">
       <table className="w-full min-w-[640px] border-collapse text-sm">
         <caption className="sr-only">
-          {definition.label} leaderboard, ranked by {definition.columns.find((column) => column.key === query.sort)?.description}
+          {definition.label} leaderboard, ranked by {columns.find((column) => column.key === query.sort)?.description}
         </caption>
         <thead>
           <tr className="border-b border-edge">
@@ -161,7 +194,7 @@ function LeaderboardTable({
             <th scope="col" className="sticky left-12 z-10 bg-background px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-[0.06em] text-faint">
               {definition.subjectHeading}
             </th>
-            {definition.columns.map((column) => <SortHeader key={column.key} column={column} query={query} />)}
+            {columns.map((column) => <SortHeader key={column.key} column={column} query={query} />)}
           </tr>
         </thead>
         <tbody>
@@ -175,12 +208,12 @@ function LeaderboardTable({
                 <th scope="row" className="sticky left-12 z-10 min-w-36 max-w-[180px] bg-background px-3 py-2.5 text-left font-normal group-hover:bg-surface sm:max-w-none">
                   <SubjectCell subject={row.subject} />
                 </th>
-                {definition.columns.map((column) => (
+                {columns.map((column) => (
                   <td
                     key={column.key}
                     className={`whitespace-nowrap px-3 py-2.5 text-right tabular-nums group-hover:bg-surface ${column.key === query.sort ? "font-bold text-white" : "text-body-soft"}`}
                   >
-                    <MetricCell metric={row.metrics[column.key]} />
+                    <MetricCell metric={row.metrics[column.key]} standardizedMinutes={standardizedMinutes} />
                   </td>
                 ))}
               </tr>
@@ -218,13 +251,52 @@ function RankingGuide({ query }: { query: LeaderboardQuery }) {
 }
 
 export function LeaderboardView({ query, data }: { query: LeaderboardQuery; data: LeaderboardData }) {
+  const [standardizedMinutes, setStandardizedMinutes] = useState(query.standardizedMinutes ?? 1);
+  const [hideLowSamples, setHideLowSamples] = useState(query.hideLowSamples !== false);
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const custom = event as CustomEvent<number>;
+      setStandardizedMinutes(custom.detail);
+    };
+    window.addEventListener("morale-standardized-duration", handler);
+    return () => window.removeEventListener("morale-standardized-duration", handler);
+  }, []);
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const custom = event as CustomEvent<boolean>;
+      setHideLowSamples(custom.detail);
+    };
+    window.addEventListener("morale-low-samples", handler);
+    return () => window.removeEventListener("morale-low-samples", handler);
+  }, []);
   const definition = LEADERBOARD_BOARD_DEFINITIONS[query.board];
   const partition = definition.partitioned
-    ? data.partitions.find((candidate) => candidate.unitType === query.unitType)
+    ? query.unitType === "ALL"
+      ? data.partitions.find((candidate) => candidate.unitType === null)
+      : data.partitions.find((candidate) => candidate.unitType === query.unitType)
     : data.partitions[0];
-  const rows = rankLeaderboardRows(partition?.rows ?? [], query.sort, query.dir);
-  const sortColumn = definition.columns.find((column) => column.key === query.sort);
-  const branch = definition.partitioned && query.unitType ? LEADERBOARD_UNIT_TYPE_LABELS[query.unitType as LeaderboardUnitType] : null;
+  const eligibleRows = filterLeaderboardRowsByEventThreshold(
+    partition?.rows ?? [],
+    hideLowSamples,
+    15,
+  );
+  const rows = rankLeaderboardRows(eligibleRows, query.sort, query.dir);
+  const columns: LeaderboardColumn[] = [
+    ...definition.columns,
+    ...(data.dynamicDefinitions ?? [])
+      .filter(() => query.board !== "players")
+      .map((stat) => ({
+        key: `dynamic:${stat.id}`,
+        label: stat.label,
+        description: `Canonical equal-Event per-minute rate for ${stat.label}`,
+      })),
+  ];
+  const sortColumn = columns.find((column) => column.key === query.sort);
+  const branch = definition.partitioned && query.unitType
+    ? query.unitType === "ALL"
+      ? "All Unit Types"
+      : LEADERBOARD_UNIT_TYPE_LABELS[query.unitType as LeaderboardUnitType]
+    : null;
   const windowPhrase = STATISTICS_WINDOW_PHRASES[query.window];
 
   return (
@@ -257,7 +329,12 @@ export function LeaderboardView({ query, data }: { query: LeaderboardQuery; data
           </p>
         </div>
       ) : (
-        <LeaderboardTable rows={rows} query={query} />
+        <LeaderboardTable
+          rows={rows}
+          query={query}
+          dynamicDefinitions={data.dynamicDefinitions}
+          standardizedMinutes={standardizedMinutes}
+        />
       )}
 
       <RankingGuide query={query} />

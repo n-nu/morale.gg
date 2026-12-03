@@ -38,7 +38,7 @@ deployment environment detection.
 - The initial generic session concept was adapted to two persisted HMAC digests:
   one for the grant code and one for the bearer session token.
 - The proposal for separate admin infrastructure was adapted to a
-  Staging-only `/staging-admin` route using existing Auth.js and
+  Staging-only `/admin/staging` route using existing Auth.js and
   `WEBSITE_ADMIN_USER_IDS` authorization.
 - Environment behavior was adapted to explicit `APP_ENV` and
   `STAGING_ACCESS_ENABLED` values with production precedence. Hostname-only
