@@ -132,9 +132,10 @@ Configured infrastructure:
   `staging` and `main`, skipping independent Git builds. Feature branches exit
   1 and remain eligible for Preview builds.
 - Vercel has separate Preview `DATABASE_URL` variables for the `staging`
-  branch and for generic Preview deployments. Their values were not read;
-  actual Neon targets, runtime-role separation, and candidate access remain
-  unverified. Feature Preview checks continue to pass.
+  branch and for generic Preview deployments. The owner confirmed that the
+  generic Preview target is Neon Preview, the branch override targets Neon
+  Staging, and runtime roles are separate from the migration role. Values were
+  not read; feature Preview checks continue to pass.
 - The `staging.morale.gg` alias points to the Vercel deployment associated
   with Staging commit
   `3b9023864518a05dd5e45c32ec3b0e688a948836`. That source includes the
@@ -152,22 +153,20 @@ Configured infrastructure:
   `GameVersion` and `CommunityModerationActionType` are owned by this
   migration role because Prisma must alter them. This ownership necessarily
   gives the role full owner authority over that one table/type and the table's
-  indexes; no other existing table is owned by it. Vercel's runtime role has
-  not yet been verified and must remain separate.
-- The role's privileges were reduced after inspection. The role was revoked
-  before the dependency inspection completed; confirm Vercel has no runtime
-  dependency on it before relying on the replacement.
+  indexes; no other existing table is owned by it. The owner confirmed
+  Vercel's runtime roles are separate from the migration role.
+- The role was revoked before the dependency inspection completed. The owner
+  subsequently confirmed no Preview/Staging runtime uses the migration role;
+  this sequencing deviation is recorded for audit.
 - Neon branch protection could not be enabled because the current plan has
   reached its protected-branch limit. The owner authorized proceeding without
   this control; no paid-plan change is required or planned.
 
 Missing before activation:
 
-- The Vercel token's project scope and the Staging database URL's endpoint,
-  username, and direct/non-pooled form have not been independently validated.
-- Verify the hidden Vercel Preview database URLs map generic Preview to the
-  Preview Neon branch and the `staging` override to the Staging Neon branch,
-  using a separate pooled runtime credential. Do not expose either URL.
+- Independently verify the Vercel token's project scope and that
+  `STAGING_DATABASE_URL` uses the exact Staging endpoint and direct,
+  non-pooled host. Secret values remain unread.
 - Confirm protected candidate smoke access; the Vercel deployment-protection
   configuration has not been verified. If enabled, configure a safe GitHub
   Actions access path; do not make deployments public. The workflow now
@@ -313,27 +312,29 @@ Immediately before the approved Staging release:
 1. **Completed:** Owner set the migration-role password and configured
    `STAGING_DATABASE_URL` and `VERCEL_TOKEN` in the GitHub `staging`
    environment. Values remain unread and undisclosed.
-2. **Owner:** Verify Preview and Staging runtime `DATABASE_URL` targets and
-   roles in Vercel; confirm neither uses the migration credential. Confirm
-   the unaliased candidate can be smoke-tested without weakening deployment
-   protection.
-3. **Assistant:** Verify the secret names, role attributes/privileges, branch
+2. **Completed:** Owner confirmed Preview uses Neon Preview, the Staging
+   runtime override uses Neon Staging, and both use roles separate from the
+   migration role.
+3. **Owner:** Verify the Vercel deployment-protection setting and confirm the
+   unaliased candidate can be smoke-tested without weakening protection. If
+   protection is active, use an approved restricted bypass or Trusted Source.
+4. **Assistant:** Verify the secret names, role attributes/privileges, branch
    restrictions, CI checks, and exact migration checksums without reading or
    printing secret values. Live Vercel deployment validation requires the
    owner-configured token.
-4. **Owner:** Approve merge of PR #57. Do not enable Production.
-5. **Owner + assistant:** Immediately before the first Staging release, create
+5. **Owner:** Approve merge of PR #57. Do not enable Production.
+6. **Owner + assistant:** Immediately before the first Staging release, create
    and verify the temporary recovery branch; recheck identity, applied
    checksums, migration history, source counts/notes, expected DDL, and trigger
    state. Stop for any consequential drift.
-6. **Owner:** Authorize the first controlled Staging release. The workflow
+7. **Owner:** Authorize the first controlled Staging release. The workflow
    migrates, verifies integrity, builds the exact commit, smoke-tests the
    unaliased candidate, rechecks branch tip, and only then assigns the alias.
-7. **Owner + assistant:** Review the no-pending-migrations outcome first.
+8. **Owner + assistant:** Review the no-pending-migrations outcome first.
    Then separately review and authorize the approved additive-migration
    release; retain the recovery branch until verified and follow the recovery
    procedure if any gate fails.
-8. **Owner:** Keep `PRODUCTION_RELEASE_ENABLED=false`. No Production database,
+9. **Owner:** Keep `PRODUCTION_RELEASE_ENABLED=false`. No Production database,
    deployment, environment, or credential is changed by this sequence.
 
 No activation step above is included in repository implementation work.
