@@ -10,6 +10,8 @@ import {
   verifyVercelRuntimeEnvironmentMetadata,
   normalizeVercelDeploymentHostname,
   createVercelDeploymentApiUrl,
+  createVercelDeploymentListApiUrl,
+  verifyVercelRestoreTarget,
 } from "./vercel-release-checks.mjs";
 
 test("Vercel project identity requires the configured project and owner", () => {
@@ -202,7 +204,11 @@ test("candidate must be ready, unaliased, and match the exact Staging commit", (
     readyState: "READY",
     target: null,
     alias: ["morale-gg-test.vercel.app"],
-    meta: { githubCommitSha: "a".repeat(40), githubCommitRef: "staging" },
+    meta: {
+      githubCommitSha: "a".repeat(40),
+      githubCommitRef: "morale-candidate",
+      moraleReleaseEnvironment: "staging",
+    },
   };
   assert.deepEqual(
     verifyVercelDeployment(deployment, {
@@ -227,6 +233,39 @@ test("candidate must be ready, unaliased, and match the exact Staging commit", (
       stagingDomain: "staging.morale.gg",
     }),
     /requested release commit/,
+  );
+  assert.throws(
+    () => verifyVercelDeployment({
+      ...deployment,
+      meta: { ...deployment.meta, moraleReleaseEnvironment: "preview" },
+    }, {
+      expectedProjectId: "prj_test",
+      expectedCommit: "a".repeat(40),
+      stagingDomain: "staging.morale.gg",
+    }),
+    /Staging release environment/,
+  );
+  assert.throws(
+    () => verifyVercelDeployment({
+      ...deployment,
+      gitSource: { ref: "staging" },
+    }, {
+      expectedProjectId: "prj_test",
+      expectedCommit: "a".repeat(40),
+      stagingDomain: "staging.morale.gg",
+    }),
+    /auto-aliased Staging branch/,
+  );
+  assert.throws(
+    () => verifyVercelDeployment({
+      ...deployment,
+      meta: { ...deployment.meta, githubCommitRef: "staging" },
+    }, {
+      expectedProjectId: "prj_test",
+      expectedCommit: "a".repeat(40),
+      stagingDomain: "staging.morale.gg",
+    }),
+    /auto-aliased Staging branch/,
   );
   assert.throws(
     () => verifyVercelDeployment({ ...deployment, alias: [...deployment.alias, "staging.morale.gg"] }, {
@@ -273,4 +312,44 @@ test("deployment API requests are scoped to the verified account", () => {
   assert.equal(url.pathname, "/v13/deployments/morale-rbka8nqm6-moralegg.vercel.app");
   assert.equal(url.searchParams.get("withGitRepoInfo"), "true");
   assert.equal(url.searchParams.get("teamId"), "team_test");
+});
+
+test("Staging deployment history lookup is project, branch, and account scoped", () => {
+  const url = new URL(createVercelDeploymentListApiUrl("prj_test", "user_test"));
+  assert.equal(url.pathname, "/v7/deployments");
+  assert.equal(url.searchParams.get("projectId"), "prj_test");
+  assert.equal(url.searchParams.get("teamId"), "user_test");
+  assert.equal(url.searchParams.get("branch"), "staging");
+  assert.equal(url.searchParams.get("limit"), "10");
+});
+
+test("manual alias recovery accepts only a READY Staging deployment in the expected project", () => {
+  const deployment = {
+    id: "dpl_test",
+    projectId: "prj_test",
+    readyState: "READY",
+    target: null,
+    meta: { githubCommitRef: "staging" },
+  };
+  assert.equal(
+    verifyVercelRestoreTarget(deployment, {
+      expectedProjectId: "prj_test",
+      expectedDeploymentId: "dpl_test",
+    }),
+    "dpl_test",
+  );
+  for (const invalid of [
+    { ...deployment, projectId: "prj_other" },
+    { ...deployment, readyState: "BUILDING" },
+    { ...deployment, target: "production" },
+    { ...deployment, meta: { githubCommitRef: "main" } },
+  ]) {
+    assert.throws(
+      () => verifyVercelRestoreTarget(invalid, {
+        expectedProjectId: "prj_test",
+        expectedDeploymentId: "dpl_test",
+      }),
+      /READY Staging deployment/,
+    );
+  }
 });

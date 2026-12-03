@@ -7,9 +7,11 @@
 - A push to `staging` enters a single non-cancelling release workflow, but
   Staging work is gated by `STAGING_RELEASE_ENABLED`. When unset or `false`,
   the workflow cannot obtain deployment credentials or activate a release.
-- Manual `diagnostics` runs verify the Vercel configuration, runtime database
-  identity, build, unaliased candidate, and protected smoke path without
-  running migrations or changing the Staging domain. Manual `release` runs
+- Manual `diagnostics` runs do not run migrations or intentionally activate
+  Staging. A hosted diagnostic revealed that Vercel automatically assigned the
+  Staging domain to a Preview deployment carrying `githubCommitRef=staging`;
+  candidate deployments now use a non-Staging ref and must pass live alias
+  verification before another release is authorized. Manual `release` runs
   require `STAGING_RELEASE_ENABLED=true`.
 - Production is manually dispatched and requires
   `PRODUCTION_RELEASE_ENABLED=true`; its GitHub environment and required
@@ -17,9 +19,11 @@
 - Hosted workflows verify the release commit, database identity, Prisma
   migration status, migration safety, and post-migration integrity triggers.
 - Staging verifies the prebuilt deployment's project, READY state, Preview
-  target, Staging branch metadata, and exact commit before OIDC smoke testing.
-  The alias changes only after the branch-tip check; post-activation failures
-  attempt to restore the previous deployment.
+  target, explicit Staging release marker, unaliased state, and exact commit
+  before OIDC smoke testing. The candidate uses non-Staging branch metadata to
+  avoid Vercel's automatic branch-domain aliasing; hosted diagnostics must
+  prove the alias remains unchanged before release activation. Post-activation
+  failures attempt to restore the previous deployment.
   Production still needs pre-activation smoke and approval controls before it
   can ever be enabled.
 - Production is not automatically promoted from Staging.
@@ -237,11 +241,8 @@ Vercel access and outstanding checks:
   through the recovery window; do not create a duplicate.
 - Project/domain checks, branch-scoped Vercel runtime metadata, and the
   Staging-configured Vercel build now pass in hosted diagnostics.
-- Candidate creation reached READY on Hobby, but Vercel CLI returned an HTTPS
-  URL while the workflow expected a bare hostname. The workflow now normalizes
-  and validates that URL; candidate API verification, OIDC smoke, alias
-  activation, post-activation verification, and rollback still require hosted
-  verification.
+- Candidate creation reached READY on Hobby. Vercel CLI returned an HTTPS URL
+  while the workflow expected a bare hostname; URL normalization was fixed.
 - Isolated run `47037888080` did not enter migration steps and did not modify
   the Staging alias through the workflow API. The deployment was created and
   became READY; the URL format check then failed, so commit/API verification
@@ -251,6 +252,16 @@ Vercel access and outstanding checks:
   metadata check. No explicit alias write ran. A read-only candidate inspection
   now checks both deployment aliases and the live Staging alias before any
   further candidate or release operation.
+- Read-only run `47039867608` found candidate
+  `morale-hqt929gzt-moralegg.vercel.app` READY and Preview, but its commit did
+  not match the newer Staging SHA and it had not passed OIDC smoke testing.
+  The live `staging.morale.gg` alias pointed to that candidate although the
+  workflow had not called the alias-write API. The candidate carried
+  `githubCommitRef=staging`, and Vercel's branch-domain behavior bypassed the
+  intended activation gate. Restore the last known-good Staging deployment
+  before further diagnostics. A guarded manual recovery operation and
+  deployment-history inspection are now implemented; hosted recovery is
+  pending.
 
 ## Latest release workflow safeguards
 
@@ -260,8 +271,12 @@ Staging GitHub environment to read the Vercel project token. It verifies
 project/domain ownership, pulls the Staging branch's Preview configuration,
 checks the Staging branch-specific runtime URL metadata and rejects migration
 credentials, builds the exact commit with the Staging marker and expected
-database identity, deploys an unaliased Preview candidate, verifies deployment
-identity/status/commit, and smoke-tests it with OIDC. The Staging marker is
+database identity, deploys a Preview candidate using non-Staging branch
+metadata, verifies deployment identity/status/commit and rejects any Staging
+branch association or Staging-domain alias, and smoke-tests it with OIDC.
+If candidate validation detects that Vercel has already moved the live alias,
+the verifier restores the captured, validated previous Staging deployment and
+then fails the diagnostic/release. The Staging marker is
 embedded only when both expected database identity values are supplied to the
 controlled release build; ordinary feature-branch Preview builds remain
 unchanged.
@@ -273,10 +288,15 @@ status and repository checksums are verified after migration; the workflow
 then builds and deploys a candidate, checks the Vercel API response, and
 smoke-tests the candidate before activation. Only after a second candidate
 status check and an immediate `origin/staging` tip check does the workflow
-assign the alias through the deployment API. A subsequent alias read and
-active-domain smoke test verify activation. If activation or active smoke
-fails after the API reports an old deployment, a separate job attempts to
-restore that deployment and verifies the alias target.
+explicitly assign the alias through the deployment API. Because Vercel can
+auto-assign a branch domain during deployment creation, release activation
+remains disabled until hosted diagnostics prove the non-Staging candidate ref
+keeps the alias unchanged. If candidate validation finds an automatic alias
+change, it restores the captured prior deployment before failing. A
+subsequent alias read and active-domain smoke test verify activation. If
+activation or active smoke fails after the API reports an old deployment, a
+separate job attempts to restore that deployment and verifies the alias
+target.
 
 Every Vercel CLI operation is pinned to `68.2.0`. The workflow takes the
 canonical owner ID from the Vercel project API and verifies it against the
@@ -384,13 +404,13 @@ API operations.
 | Domain ownership | `GET /v9/projects/{projectId}/domains/{domain}`; require exact `name`, matching `projectId`, `verified: true`. | Same project-scoped token; no documented Hobby restriction. | Exact Staging domain ownership and verification passed live in run `47037888080`. |
 | Configuration retrieval | `vercel pull --environment=preview --git-branch=staging --yes` verifies the project link and retrieves readable config. Vercel writes `[SENSITIVE]` placeholders for Secret values. The workflow calls `GET /v10/projects/{projectId}/env?gitBranch=staging&decrypt=false&teamId={accountId}` and validates only variable keys, Preview target, Staging branch, and Secret classification; it never fetches or logs database secret values. | Existing project-scoped token; no `--scope` (that selects teams). The API request is limited to Staging's Preview branch and is metadata-only. The controlled candidate build embeds the non-secret Staging marker and expected database host/name; runtime smoke validates the actual database before activation. | Branch-specific runtime metadata, Secret classification, and migration-credential separation passed in runs `47037888080` and `47036463544`. The prior run exposed the missing application marker; the controlled build now supplies it with the expected database identity. |
 | Application build | `vercel build --yes` using pulled Preview config; the Staging host/database identity and `APP_ENV=staging` are provided as non-secret build metadata. | Same token; build is an ordinary Preview build on Hobby. Sensitive runtime values are not copied into GitHub logs or repository artifacts. | The exact Staging build succeeded in run `47037888080`; ordinary Git Preview build also passed PR #68. |
-| Candidate deployment | `vercel deploy --prebuilt --yes --project ...` with exact commit metadata; do not use `--prod` or assign the custom alias. | Same token and project context. | Vercel created READY Preview candidates in runs `47037888080` and `47038813492`. The first run exposed the CLI's HTTPS URL format and the second reached the deployment API check. No explicit alias write ran; the read-only inspection will establish current alias state before proceeding. |
-| Deployment status and commit | `GET /v13/deployments/{idOrUrl}?withGitRepoInfo=true&teamId={accountId}`; poll to `readyState: READY`, then require exact project, Preview target, Staging ref, exact SHA, and no Staging-domain alias. | Same token; documented Vercel API, explicitly scoped to the verified account for owner-level metadata. | Run `47038813492` failed closed at alias metadata validation after candidate creation. A read-only inspection has been added to determine whether aliases metadata is absent or the Staging alias was assigned; exact commit/status verification remains pending. |
+| Candidate deployment | `vercel deploy --prebuilt --yes --project ...` with exact commit SHA, `githubCommitRef=morale-candidate`, and a separate Staging release marker; do not use `--prod` or assign the custom alias. | Same token and project context. | Earlier candidates created READY on Hobby, but a deployment marked `githubCommitRef=staging` was automatically assigned the Staging domain without an API alias write. The corrected non-Staging ref has not yet been live-tested. |
+| Deployment status and commit | `GET /v13/deployments/{idOrUrl}?withGitRepoInfo=true&teamId={accountId}`; poll to `readyState: READY`, then require exact project, Preview target, explicit Staging marker, exact SHA, no Staging branch association, and no Staging-domain alias. | Same token; documented Vercel API, explicitly scoped to the verified account for owner-level metadata. | Run `47039867608` confirmed READY/Preview and showed that the live Staging alias pointed to the candidate. Candidate exact-commit check was false and no protected smoke passed. Restore and a new isolated candidate verification are pending. |
 | OIDC candidate access | GitHub Actions OIDC token with audience `https://github.com/n-nu`, sent as `x-vercel-trusted-oidc-idp-token`. | Trusted Sources are available on all plans; smoke job alone receives `id-token: write`. | Trusted Source rule is configured for this repo/workflow/branch and Preview, but candidate access is not yet live-verified. |
 | Candidate smoke/runtime identity | OIDC smoke invokes `/api/health`; the endpoint verifies DB connectivity, the exact pooled Staging host and database, and a non-migrator runtime role, returning only `{status:"ok"}`. | Candidate URL only; no migration secret or Vercel token is exposed to the smoke job. | Automated regression tests pass; live hosted candidate test remains pending. |
-| Staging alias activation | `POST /v2/deployments/{deploymentId}/aliases` with `{ "alias": "staging.morale.gg" }`; then `GET /v4/aliases/{idOrAlias}?projectId=...`, requiring the alias to point to the exact candidate. | Project-scoped token, project ownership of deployment; no separate alias token permission. Hobby support has not been disproven. | Read API returned HTTP 200 but no alias entry. Alias write has not yet been attempted with the corrected operation. |
+| Staging alias activation | `POST /v2/deployments/{deploymentId}/aliases` with `{ "alias": "staging.morale.gg" }`; then `GET /v4/aliases/{idOrAlias}?projectId=...`, requiring the alias to point to the exact candidate. | Project-scoped token, project ownership of deployment; no separate alias token permission. Hobby support has not been disproven. | Vercel automatically assigned the alias during a CLI deployment before any explicit alias write. The explicit API activation and post-activation verification remain untested. |
 | Post-activation verification | Re-read alias identity and run the same OIDC smoke test against `https://staging.morale.gg`. | Same project token for API verification; OIDC only for smoke. | Not yet live-verified. |
-| Application rollback | Assign the previous deployment ID through the same deployment-alias API and verify the alias target. | Same project-scoped token; no database reversal. | Workflow rollback path is implemented and regression-checked, but live rollback has not been exercised. |
+| Application rollback | Verify the target is READY, belongs to the project, and is a Staging-branch Preview; assign it through the deployment-alias API and verify the alias target. | Same project-scoped token; no database reversal. | A guarded manual recovery operation is now implemented. It must restore the known-good Staging deployment before more diagnostics; live rollback is pending. |
 
 The earlier `vercel alias list` command queried user/team aliases and returned
 `User not found`; this did not prove the project-scoped token invalid. The
@@ -400,15 +420,15 @@ permission. The workflow now preflights the project domain itself and treats
 the current alias as optional, preserving its deployment ID when present for
 rollback.
 
-The diagnostics mode is intentionally separate from release mode. It runs the
-project/domain checks, branch-specific Preview pull, exact runtime-target
-check, build, unaliased deployment, API status/commit verification, and
-protected-candidate smoke. It has no `STAGING_DATABASE_URL` and never changes
-the live domain. A push to `staging` with the release flag false cannot access
-the Staging environment; feature-branch Preview deployments remain enabled.
-The release mode repeats all checks and only activates after successful
-migration/integrity checks, candidate smoke, and an immediate branch-tip
-recheck. Production remains disabled.
+The diagnostics mode is separate from release mode and has no
+`STAGING_DATABASE_URL`; it cannot explicitly activate the live domain.
+However, the previous Vercel CLI deployment was automatically assigned the
+Staging branch domain because it carried `githubCommitRef=staging`. The new
+candidate metadata uses a non-Staging ref; the corrected behavior must be
+proven in a hosted diagnostic before enabling release. A push to `staging`
+with the release flag false cannot access the Staging environment;
+feature-branch Preview deployments remain enabled. Production remains
+disabled.
 
 ## Recovery procedure
 
@@ -446,27 +466,35 @@ release. Immediately before execution:
 2. **Assistant:** After required CI checks pass, merge the PR as authorized.
    Because `STAGING_RELEASE_ENABLED=false`, the push-triggered workflow must
    not access Staging secrets or deploy.
-3. **Assistant:** Dispatch `diagnostics` from the protected `staging` branch.
+3. **Assistant:** Dispatch read-only `inspect-candidate` for the diagnostic
+   candidate and identify the READY previous Staging deployment by project,
+   Staging branch, commit SHA, and creation time. Do not select a Production
+   deployment. Restore the verified prior Staging deployment with
+   `restore-alias`, then dispatch `verify-active` and confirm the alias and
+   OIDC smoke against the restored app.
+4. **Assistant:** Dispatch `diagnostics` from the protected `staging` branch.
    Require project/domain verification, pulled runtime database identity,
-   build, unaliased deployment status/commit, and protected OIDC smoke to
-   succeed. This run does not access `STAGING_DATABASE_URL` and cannot change
-   `staging.morale.gg`.
-4. **Assistant:** Reverify Staging database identity, migration checksums,
+   build, READY candidate status, exact commit, no Staging branch association,
+   no Staging-domain alias, and protected OIDC smoke to succeed. Confirm the
+   live alias still points to the restored deployment afterward. This run
+   does not access `STAGING_DATABASE_URL`. If Vercel moves the alias again,
+   stop and restore it before proceeding.
+5. **Assistant:** Reverify Staging database identity, migration checksums,
    migration history, four Audit immutability triggers, and recovery-branch
    identity. The two approved migrations have already succeeded; the expected
    controlled release is therefore a no-pending-migrations verification.
-5. **Assistant:** If diagnostics and live preflight pass, set repository
+6. **Assistant:** If diagnostics and live preflight pass, set repository
    variable `STAGING_RELEASE_ENABLED=true` and dispatch `release` from the
    same protected `staging` tip. The workflow revalidates the database,
    deploys and verifies the exact candidate, OIDC-smokes it, checks branch
    tip immediately before alias activation, and verifies alias plus active
    domain.
-6. **Assistant:** If any phase fails, leave the domain unchanged where
+7. **Assistant:** If any phase fails, leave the domain unchanged where
    possible. If alias activation occurred and the subsequent verification
    fails, allow the workflow to restore its captured prior deployment; stop
    for human intervention if rollback cannot be verified or no previous
    deployment is available.
-7. **Owner:** Keep `PRODUCTION_RELEASE_ENABLED=false`. No Production database,
+8. **Owner:** Keep `PRODUCTION_RELEASE_ENABLED=false`. No Production database,
    deployment, environment, or credential is changed by this sequence.
 
 ## Failure and recovery
