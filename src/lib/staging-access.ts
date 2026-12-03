@@ -24,6 +24,15 @@ export function isStagingAccessEnabled(environment?: StagingEnvironment): boolea
   return isStagingAccessEnabledImpl(environment ?? getRuntimeDeploymentEnvironment());
 }
 
+export async function isStagingAccessRequired(): Promise<boolean> {
+  if (!isStagingAccessEnabled()) return false;
+  const settings = await prisma.stagingAccessSettings.findUnique({
+    where: { id: "staging" },
+    select: { enabled: true },
+  });
+  return settings?.enabled ?? true;
+}
+
 export function isProductionEnvironment(environment?: StagingEnvironment): boolean {
   return getDeploymentEnvironment(environment) === "production";
 }
@@ -82,6 +91,8 @@ export function getStagingSessionExpiresAt(grantExpiresAt: Date, now = new Date(
 
 export function logStagingSecurityEvent(
   event:
+    | "gateway.enabled"
+    | "gateway.disabled"
     | "grant.created"
     | "grant.revoked"
     | "grant.deleted"

@@ -110,6 +110,13 @@ model StagingAccessSession {
   @@index([expiresAt])
 }
 
+model StagingAccessSettings {
+  id              String   @id @default("staging")
+  enabled         Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+  updatedByUserId String?
+}
+
 model Event {
   id          String                @id @default(cuid())
   name        String
