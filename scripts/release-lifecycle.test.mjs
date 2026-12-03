@@ -10,6 +10,7 @@ import {
   readMigrationNames,
   verifyDatabaseIdentity,
   verifyAppliedMigrationChecksums,
+  verifyStagingMigrationPreconditions,
   verifyProtectedReleaseCandidate,
   missingRequiredImmutabilityTriggers,
 } from "./release-lifecycle-lib.mjs";
@@ -231,6 +232,101 @@ test("documented exceptional migration histories remain narrowly scoped", () => 
   assert.equal(sameChecksumUnexpectedEnvironment.ok, false);
 });
 
+test("Staging migration preflight verifies the exact reviewed data and schema state", async () => {
+  const responses = [
+    {
+      registry_table: null,
+      existing_enum_labels: [],
+      source_history_rows: "0",
+      null_player_ids: "0",
+      distinct_history_players: "0",
+    },
+    {
+      updated_at_default: "CURRENT_TIMESTAMP",
+      routs_definitions: [
+        {
+          id: "formation-enemies-routed",
+          gameVersionId: "formation-scoring-update",
+          key: "enemies_routed",
+          notes: "First Routs observation; others routed.",
+        },
+        {
+          id: "formation-times-routed",
+          gameVersionId: "formation-scoring-update",
+          key: "times_routed",
+          notes: "Second Routs observation; self routed.",
+        },
+      ],
+    },
+  ];
+  const queries = [];
+  const client = {
+    query: async (sql, parameters) => {
+      queries.push({ sql, parameters });
+      return { rows: [responses.shift()] };
+    },
+  };
+
+  assert.deepEqual(await verifyStagingMigrationPreconditions(client, [
+    "20261202033000_moderation_registry",
+    "20261202190000_reconcile_game_version_metadata",
+  ]), ["moderation_registry", "reconcile_game_version_metadata"]);
+  assert.match(queries[0].sql, /PlayerBlacklist/);
+  assert.match(queries[1].sql, /information_schema\.columns/);
+  assert.doesNotMatch(queries.map((query) => query.sql).join("\n"), /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP)\b/i);
+});
+
+test("Staging migration preflight blocks moderation registry drift", async () => {
+  const base = {
+    registry_table: null,
+    existing_enum_labels: [],
+    source_history_rows: "0",
+    null_player_ids: "0",
+    distinct_history_players: "0",
+  };
+  const check = (state) => verifyStagingMigrationPreconditions({
+    query: async () => ({ rows: [state] }),
+  }, ["20261202033000_moderation_registry"]);
+
+  await assert.rejects(check({ ...base, registry_table: "PlayerModerationRegistryEntry" }), /registry table already exists/);
+  await assert.rejects(check({ ...base, existing_enum_labels: ["PLAYER_REGISTRY_ADDED"] }), /enum labels already exist/);
+  await assert.rejects(check({ ...base, source_history_rows: "1", distinct_history_players: "1" }), /zero-row backfill state/);
+  await assert.rejects(check({ ...base, null_player_ids: "1" }), /zero-row backfill state/);
+});
+
+test("Staging migration preflight blocks GameVersion metadata drift", async () => {
+  const base = {
+    updated_at_default: "CURRENT_TIMESTAMP",
+    routs_definitions: [
+      {
+        id: "formation-enemies-routed",
+        gameVersionId: "formation-scoring-update",
+        key: "enemies_routed",
+        notes: "First Routs observation; others routed.",
+      },
+      {
+        id: "formation-times-routed",
+        gameVersionId: "formation-scoring-update",
+        key: "times_routed",
+        notes: "Second Routs observation; self routed.",
+      },
+    ],
+  };
+  const check = (state) => verifyStagingMigrationPreconditions({
+    query: async () => ({ rows: [state] }),
+  }, ["20261202190000_reconcile_game_version_metadata"]);
+
+  await assert.rejects(check({ ...base, updated_at_default: null }), /Routs definitions or updatedAt default changed/);
+  await assert.rejects(check({
+    ...base,
+    routs_definitions: base.routs_definitions.map((definition) => ({
+      ...definition,
+      notes: "Unexpected notes",
+    })),
+  }), /Routs definitions or updatedAt default changed/);
+  await assert.rejects(check({ ...base, routs_definitions: [] }), /Routs definitions or updatedAt default changed/);
+});
+
 test("production authorization fails closed and stale commits are rejected", () => {
   const sha = "a".repeat(40);
   assert.equal(verifyProtectedReleaseCandidate("production", sha, sha, "false").ok, false);
@@ -264,9 +360,14 @@ test("staging smoke and commit verification precede alias activation", async () 
   const smokeJob = workflow.slice(smokeJobStart, activateJobStart);
   const activateJob = workflow.slice(activateJobStart);
   const smoke = workflow.indexOf("Smoke-test the unaliased Staging deployment");
+  const migrationStatus = workflow.indexOf("name: Inspect Prisma migration status");
+  const migrationPreflight = workflow.indexOf("name: Preflight migration target");
+  const migrationDeploy = workflow.indexOf("name: Deploy pending migrations");
   const commitCheck = activateJob.indexOf('node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"');
   const activation = workflow.indexOf("npx vercel@latest alias set");
 
+  assert.ok(migrationStatus >= 0 && migrationStatus < migrationPreflight);
+  assert.ok(migrationPreflight < migrationDeploy);
   assert.ok(workflow.includes("--git-branch=staging"));
   assert.match(smokeJob, /id-token:\s*write/);
   assert.doesNotMatch(workflow.slice(0, smokeJobStart), /id-token:\s*write/);

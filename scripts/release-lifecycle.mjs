@@ -3,6 +3,7 @@ import {
   classifyMigration,
   isMigrationApprovedForEnvironment,
   readMigrationNames,
+  verifyStagingMigrationPreconditions,
   verifyDatabaseIdentity,
   verifyAppliedMigrationChecksums,
   missingRequiredImmutabilityTriggers,
@@ -75,12 +76,16 @@ async function preflight(environment) {
         .join(", ");
       throw new Error(`Unexpected migration checksum discrepancy: ${details}`);
     }
+    const verifiedAssumptions = environment === "staging" && !highRisk.length
+      ? await verifyStagingMigrationPreconditions(client, pending)
+      : [];
 
     console.log(JSON.stringify({
       environment,
       target: redactedDatabaseIdentity(databaseUrl),
       pendingMigrations: pending,
       migrationSafety: safety,
+      verifiedMigrationAssumptions: verifiedAssumptions,
       status: highRisk.length ? "blocked-high-risk" : pending.length ? "ready" : "ready-no-migrations",
     }, null, 2));
 

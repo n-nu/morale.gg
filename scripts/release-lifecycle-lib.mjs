@@ -66,6 +66,116 @@ export function verifyAppliedMigrationChecksums(appliedRows, environment, migrat
   return { ok: discrepancies.length === 0, discrepancies, exceptionsUsed };
 }
 
+export async function verifyStagingMigrationPreconditions(client, pendingMigrations) {
+  const verified = [];
+
+  if (pendingMigrations.includes("20261202033000_moderation_registry")) {
+    const result = await client.query(`
+      WITH history AS (
+        SELECT "playerId" FROM public."PlayerBlacklist"
+        UNION ALL
+        SELECT "playerId" FROM public."PlayerModerationNote"
+        UNION ALL
+        SELECT "playerId" FROM public."PlayerEventInvalidation"
+        UNION ALL
+        SELECT "playerId" FROM public."CommunityModerationAction"
+        WHERE "playerId" IS NOT NULL
+      )
+      SELECT
+        to_regclass('public."PlayerModerationRegistryEntry"')::text AS registry_table,
+        COALESCE((
+          SELECT array_agg(e.enumlabel::text ORDER BY e.enumlabel)
+          FROM pg_enum e
+          JOIN pg_type t ON t.oid = e.enumtypid
+          JOIN pg_namespace n ON n.oid = t.typnamespace
+          WHERE n.nspname = 'public'
+            AND t.typname = 'CommunityModerationActionType'
+            AND e.enumlabel = ANY($1::text[])
+        ), ARRAY[]::text[]) AS existing_enum_labels,
+        (SELECT count(*)::text FROM history) AS source_history_rows,
+        (SELECT count(*)::text FROM history WHERE "playerId" IS NULL) AS null_player_ids,
+        (SELECT count(DISTINCT "playerId")::text FROM history) AS distinct_history_players
+    `, [[
+      "PLAYER_REGISTRY_ADDED",
+      "PLAYER_REGISTRY_ARCHIVED",
+      "PLAYER_REGISTRY_RESTORED",
+    ]]);
+    const state = result.rows[0];
+    if (!state || !Object.hasOwn(state, "registry_table") || state.registry_table) {
+      throw new Error("Moderation registry preflight blocked: registry table already exists or could not be inspected");
+    }
+    if (!Array.isArray(state.existing_enum_labels)) {
+      throw new Error("Moderation registry preflight blocked: enum labels could not be inspected");
+    }
+    if (state.existing_enum_labels.length) {
+      throw new Error("Moderation registry preflight blocked: reviewed enum labels already exist");
+    }
+    const rowCounts = [
+      state.source_history_rows,
+      state.null_player_ids,
+      state.distinct_history_players,
+    ];
+    if (
+      rowCounts.some((count) => count === null || count === undefined || !Number.isFinite(Number(count)))
+      || rowCounts.some((count) => Number(count) !== 0)
+    ) {
+      throw new Error("Moderation registry preflight blocked: historical moderation data differs from the reviewed zero-row backfill state");
+    }
+    verified.push("moderation_registry");
+  }
+
+  if (pendingMigrations.includes("20261202190000_reconcile_game_version_metadata")) {
+    const result = await client.query(`
+      SELECT
+        (SELECT column_default
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name = 'GameVersion'
+           AND column_name = 'updatedAt') AS updated_at_default,
+        (SELECT json_agg(json_build_object(
+          'id', "id",
+          'gameVersionId', "gameVersionId",
+          'key', "key",
+          'notes', "notes"
+        ) ORDER BY "id")
+         FROM public."GameStatDefinition"
+         WHERE "id" = ANY($1::text[])) AS routs_definitions
+    `, [["formation-enemies-routed", "formation-times-routed"]]);
+    const state = result.rows[0];
+    const definitions = state?.routs_definitions;
+    const expectedDefinitions = [
+      {
+        id: "formation-enemies-routed",
+        gameVersionId: "formation-scoring-update",
+        key: "enemies_routed",
+        notes: "First Routs observation; others routed.",
+      },
+      {
+        id: "formation-times-routed",
+        gameVersionId: "formation-scoring-update",
+        key: "times_routed",
+        notes: "Second Routs observation; self routed.",
+      },
+    ];
+    if (
+      state?.updated_at_default?.trim().toUpperCase() !== "CURRENT_TIMESTAMP"
+      || !Array.isArray(definitions)
+      || definitions.length !== expectedDefinitions.length
+      || expectedDefinitions.some((expected) => !definitions.some((actual) =>
+        actual.id === expected.id
+        && actual.gameVersionId === expected.gameVersionId
+        && actual.key === expected.key
+        && actual.notes === expected.notes
+      ))
+    ) {
+      throw new Error("Game version metadata preflight blocked: reviewed Routs definitions or updatedAt default changed");
+    }
+    verified.push("reconcile_game_version_metadata");
+  }
+
+  return verified;
+}
+
 export function verifyProtectedReleaseCandidate(environment, branchTip, requestedSha, enabled = "false") {
   if (!/^[0-9a-f]{40}$/i.test(requestedSha)) {
     return { ok: false, reason: "Release SHA must be a full 40-character hexadecimal commit" };

@@ -15,8 +15,8 @@
   can ever be enabled.
 - Production is not automatically promoted from Staging.
 
-This implementation prepares hosted automation but does not activate hosted
-migrations. It must not be used as authorization to merge, migrate, or deploy.
+This implementation prepares hosted automation; repository changes alone do
+not authorize a merge, hosted migration, or deployment.
 
 ## Hardening controls
 
@@ -36,6 +36,12 @@ migrations. It must not be used as authorization to merge, migrate, or deploy.
 - The two specifically approved Staging migrations remain high risk. The
   Staging-only exception accepts only their exact LF/CRLF checksums; it does
   not authorize either migration in Production or any future migration.
+- Before applying either approved migration, Staging preflight rechecks the
+  reviewed schema and data assumptions. The registry table and enum labels
+  must be absent, moderation history sources must remain empty, the two Routs
+  definitions and notes must match the reviewed values, and
+  `GameVersion.updatedAt` must still have its `CURRENT_TIMESTAMP` default.
+  Any query failure or consequential drift blocks migration execution.
 
 ## PostgreSQL major-version verification
 
@@ -112,10 +118,13 @@ Read-only hosted verification found:
   The independent dynamic-stats checksum matches its canonical CRLF variant;
   its separate historical checksum exception remains local-only.
 - Project history retention is 6 hours on the current Free plan.
-- The project currently has three branches (Production, Staging, and Preview)
+-   The project currently has three branches (Production, Staging, and Preview)
   and no listed snapshots. A temporary point-in-time branch fits within the
-  Free plan's 10-branch limit, but has not been created. Create it immediately
-  before the approved release, not during preparation.
+  Free plan's 10-branch limit. The authorized recovery branch has been created
+  and verified: `recovery-pr57-pre-migration-20261203`
+  (`br-bitter-sun-bbnphzzy`), from Staging branch `br-proud-field-bbbpwzzu` at
+  parent LSN `0/2375210`, with no compute endpoints. Reverify its identity and
+  readiness immediately before the release; do not create a duplicate.
 
 Configured infrastructure:
 
@@ -192,8 +201,8 @@ Vercel access and outstanding checks:
   protected, unaliased Vercel deployment URL instead.
 - The two approved migration checksums and data assumptions must still match
   at release time.
-- Create a temporary pre-migration recovery branch immediately before the
-  approved migration. No recovery branch has been created.
+- Reverify the existing temporary pre-migration recovery branch immediately
+  before migration; do not create a duplicate.
 - Verify the explicit workflow deployment/alias path against the active
   project. No local Vercel CLI authentication is available, so the configured
   token and deployment path have not yet been exercised.
@@ -302,13 +311,15 @@ remain unverified until the workflow runs.
 
 ## Recovery procedure
 
-Immediately before the approved Staging release:
+The temporary recovery branch is already prepared for the approved Staging
+release. Immediately before execution:
 
-1. Record the current Staging branch ID, endpoint, and UTC time. Create a
-   temporary branch from the Staging branch at that point in time; do not use
-   Production or Preview as its parent.
-2. Verify the new branch's parent, timestamp, database identity, and successful
-   connection. Keep its credentials out of application and CI runtime config.
+1. Record the current Staging branch ID, endpoint, and UTC time. Verify
+   `recovery-pr57-pre-migration-20261203` still has Staging branch
+   `br-proud-field-bbbpwzzu` as its parent at LSN `0/2375210`, and verify its
+   database identity and successful connection. Do not use Production or
+   Preview as its parent.
+2. Keep recovery-branch credentials out of application and CI runtime config.
 3. Retain the branch until the release is verified and the six-hour history
    window has passed; then obtain owner confirmation before cleanup. Do not
    delete it while investigating an incident.
@@ -338,15 +349,14 @@ Immediately before the approved Staging release:
    rule was verified for the exact repository, workflow, branch, audience,
    and Preview target. A live workflow run is still required to validate the
    complete protected-candidate path.
-4. **Assistant:** Verify the secret names, role attributes/privileges, branch
-   restrictions, CI checks, and exact migration checksums without reading or
-   printing secret values. Live Vercel deployment validation requires the
-   owner-configured token.
+4. **Assistant:** Revalidate the exact live migration assumptions and
+   recovery-branch identity immediately before execution. The release
+   preflight now blocks if the reviewed schema/data state differs.
 5. **Owner:** Approve merge of PR #57. Do not enable Production.
-6. **Owner + assistant:** Immediately before the first Staging release, create
-   and verify the temporary recovery branch; recheck identity, applied
-   checksums, migration history, source counts/notes, expected DDL, and trigger
-   state. Stop for any consequential drift.
+6. **Owner + assistant:** Immediately before the first Staging release,
+   reverify the prepared recovery branch; recheck identity, applied checksums,
+   migration history, live migration assumptions, and trigger state. Stop for
+   any consequential drift.
 7. **Owner:** Authorize the first controlled Staging release. The workflow
    migrates, verifies integrity, builds the exact commit, smoke-tests the
    unaliased candidate, rechecks branch tip, and only then assigns the alias.
