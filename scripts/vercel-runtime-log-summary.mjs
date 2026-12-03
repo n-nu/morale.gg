@@ -1,6 +1,13 @@
 const knownRuntimeErrors = [
   ["runtimeIdentityUnavailable", "Staging database health check failed: runtime database identity is unavailable"],
   ["databaseIdentityMismatch", "Staging database health check failed: database identity does not match"],
+  ["connectedDatabaseNameMismatch", "Staging database health check failed: connected database name does not match"],
+  ["databaseHostMismatch", "Staging database health check failed: runtime database host does not match"],
+  ["databaseNameMismatch", "Staging database health check failed: runtime database name does not match"],
+  ["migrationRoleConfiguredForRuntime", "Staging database health check failed: migration database role is configured for runtime"],
+  ["databaseUrlNotPooled", "Staging database health check failed: runtime database URL is not pooled"],
+  ["databaseUrlInvalid", "Staging database health check failed: runtime database URL is invalid"],
+  ["databaseUrlProtocolInvalid", "Staging database health check failed: runtime database URL protocol is invalid"],
   ["connectionOrIdentityUnavailable", "Staging database health check failed: connection or identity check unavailable"],
 ];
 
@@ -21,6 +28,13 @@ export function summarizeVercelRuntimeLogs(jsonLines) {
     runtimeErrorRecords: 0,
     runtimeIdentityUnavailable: 0,
     databaseIdentityMismatch: 0,
+    connectedDatabaseNameMismatch: 0,
+    databaseHostMismatch: 0,
+    databaseNameMismatch: 0,
+    migrationRoleConfiguredForRuntime: 0,
+    databaseUrlNotPooled: 0,
+    databaseUrlInvalid: 0,
+    databaseUrlProtocolInvalid: 0,
     connectionOrIdentityUnavailable: 0,
     otherRuntimeErrors: 0,
   };
@@ -48,7 +62,14 @@ export function formatVercelRuntimeLogSummary(summary) {
   return [
     `Vercel runtime error records: ${summary.runtimeErrorRecords}`,
     `Runtime identity unavailable: ${summary.runtimeIdentityUnavailable}`,
-    `Database identity mismatch: ${summary.databaseIdentityMismatch}`,
+    `Database identity mismatch (legacy logs): ${summary.databaseIdentityMismatch}`,
+    `Connected database name mismatch: ${summary.connectedDatabaseNameMismatch}`,
+    `Database host mismatch: ${summary.databaseHostMismatch}`,
+    `Database name mismatch: ${summary.databaseNameMismatch}`,
+    `Migration role configured for runtime: ${summary.migrationRoleConfiguredForRuntime}`,
+    `Database URL not pooled: ${summary.databaseUrlNotPooled}`,
+    `Database URL invalid: ${summary.databaseUrlInvalid}`,
+    `Database URL protocol invalid: ${summary.databaseUrlProtocolInvalid}`,
     `Connection or identity unavailable: ${summary.connectionOrIdentityUnavailable}`,
     `Other runtime errors (contents withheld): ${summary.otherRuntimeErrors}`,
   ].join("\n");

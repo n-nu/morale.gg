@@ -23,6 +23,8 @@ test("runtime log summary classifies health failures and withholds raw messages"
   const jsonLines = [
     { type: "log", data: { message: "Staging database health check failed: runtime database identity is unavailable" } },
     { type: "log", data: { message: "Staging database health check failed: database identity does not match" } },
+    { type: "log", data: { message: "Staging database health check failed: runtime database host does not match" } },
+    { type: "log", data: { message: "Staging database health check failed: migration database role is configured for runtime" } },
     { type: "log", data: { message: "Staging database health check failed: connection or identity check unavailable" } },
     { type: "log", data: { message: "Other error with secret-value" } },
     { type: "summary", data: { recordsReturned: 4 } },
@@ -30,9 +32,16 @@ test("runtime log summary classifies health failures and withholds raw messages"
 
   const summary = summarizeVercelRuntimeLogs(jsonLines);
   assert.deepEqual(summary, {
-    runtimeErrorRecords: 4,
+    runtimeErrorRecords: 6,
     runtimeIdentityUnavailable: 1,
     databaseIdentityMismatch: 1,
+    connectedDatabaseNameMismatch: 0,
+    databaseHostMismatch: 1,
+    databaseNameMismatch: 0,
+    migrationRoleConfiguredForRuntime: 1,
+    databaseUrlNotPooled: 0,
+    databaseUrlInvalid: 0,
+    databaseUrlProtocolInvalid: 0,
     connectionOrIdentityUnavailable: 1,
     otherRuntimeErrors: 1,
   });
