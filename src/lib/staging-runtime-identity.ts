@@ -5,6 +5,18 @@ type RuntimeDatabaseIdentity = {
   currentDatabase?: string;
 };
 
+export function getStagingRuntimeBuildEnvironment(
+  expectedHost?: string,
+  expectedDatabase?: string,
+): Record<string, string> {
+  if (!expectedHost || !expectedDatabase) return {};
+  return {
+    APP_ENV: "staging",
+    STAGING_RUNTIME_EXPECTED_DATABASE_HOST: expectedHost,
+    STAGING_RUNTIME_EXPECTED_DATABASE_NAME: expectedDatabase,
+  };
+}
+
 export function matchesStagingRuntimeDatabase({
   databaseUrl,
   expectedHost,

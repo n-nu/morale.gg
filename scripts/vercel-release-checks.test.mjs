@@ -71,7 +71,6 @@ test("Staging runtime metadata reads only Staging Preview branch variable scope"
               visibility: "secret",
               decrypted: false,
             },
-            { key: "APP_ENV", value: "staging", target: ["preview"], gitBranch: "staging", type: "plain" },
           ],
           pagination: { next: null },
         }),
@@ -85,12 +84,11 @@ test("Staging runtime metadata reads only Staging Preview branch variable scope"
   assert.equal(requestUrl.searchParams.get("teamId"), "team_test");
   assert.deepEqual(variables.map(({ key, target, gitBranch }) => ({ key, target, gitBranch })), [
     { key: "DATABASE_URL", target: "preview", gitBranch: "staging" },
-    { key: "APP_ENV", target: "preview", gitBranch: "staging" },
   ]);
   assert.equal(JSON.stringify(variables).includes("[SENSITIVE]"), false);
   assert.equal(
     verifyVercelRuntimeEnvironmentMetadata(
-      { DATABASE_URL: "[SENSITIVE]", APP_ENV: "staging" },
+      { DATABASE_URL: "[SENSITIVE]" },
       variables,
     ),
     undefined,
@@ -159,7 +157,7 @@ test("Staging runtime metadata fails closed without leaking API secrets", async 
   );
 });
 
-test("Staging runtime metadata rejects migration credentials and missing Staging markers", () => {
+test("Staging runtime metadata rejects migration credentials and missing branch targets", () => {
   const branchVariables = [{ key: "DATABASE_URL" }];
   assert.throws(
     () => verifyVercelRuntimeEnvironmentMetadata(
@@ -169,11 +167,8 @@ test("Staging runtime metadata rejects migration credentials and missing Staging
     /migration-specific database credential/,
   );
   assert.throws(
-    () => verifyVercelRuntimeEnvironmentMetadata(
-      { DATABASE_URL: "[SENSITIVE]", APP_ENV: "preview" },
-      branchVariables,
-    ),
-    /not marked as Staging/,
+    () => verifyVercelRuntimeEnvironmentMetadata({ APP_ENV: "staging" }, []),
+    /no branch-specific runtime DATABASE_URL/,
   );
 });
 

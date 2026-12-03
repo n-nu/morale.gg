@@ -1,14 +1,11 @@
 import type { NextConfig } from "next";
-
-const stagingRuntimeIdentity = process.env.RELEASE_DATABASE_HOST && process.env.RELEASE_DATABASE_NAME
-  ? {
-    STAGING_RUNTIME_EXPECTED_DATABASE_HOST: process.env.RELEASE_DATABASE_HOST,
-    STAGING_RUNTIME_EXPECTED_DATABASE_NAME: process.env.RELEASE_DATABASE_NAME,
-  }
-  : {};
+import { getStagingRuntimeBuildEnvironment } from "./src/lib/staging-runtime-identity";
 
 const nextConfig: NextConfig = {
-  env: stagingRuntimeIdentity,
+  env: getStagingRuntimeBuildEnvironment(
+    process.env.RELEASE_DATABASE_HOST,
+    process.env.RELEASE_DATABASE_NAME,
+  ),
   allowedDevOrigins: ["127.0.0.1"],
   experimental: {
     agentUpgrade: "security",

@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   getDeploymentEnvironment as getDeploymentEnvironmentImpl,
+  getRuntimeDeploymentEnvironment,
   isStagingAccessEnabled as isStagingAccessEnabledImpl,
   type DeploymentEnvironment,
 } from "@/lib/deployment";
@@ -15,15 +16,15 @@ export const STAGING_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 type StagingEnvironment = Record<string, string | undefined>;
 
-export function getDeploymentEnvironment(environment: StagingEnvironment = process.env): DeploymentEnvironment {
-  return getDeploymentEnvironmentImpl(environment);
+export function getDeploymentEnvironment(environment?: StagingEnvironment): DeploymentEnvironment {
+  return getDeploymentEnvironmentImpl(environment ?? getRuntimeDeploymentEnvironment());
 }
 
-export function isStagingAccessEnabled(environment: StagingEnvironment = process.env): boolean {
-  return isStagingAccessEnabledImpl(environment);
+export function isStagingAccessEnabled(environment?: StagingEnvironment): boolean {
+  return isStagingAccessEnabledImpl(environment ?? getRuntimeDeploymentEnvironment());
 }
 
-export function isProductionEnvironment(environment: StagingEnvironment = process.env): boolean {
+export function isProductionEnvironment(environment?: StagingEnvironment): boolean {
   return getDeploymentEnvironment(environment) === "production";
 }
 
