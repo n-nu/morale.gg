@@ -357,9 +357,22 @@ async function verifyDeployment(url, expectedCommit) {
         await restoreUnexpectedStagingAlias(deployment, projectId, domain, error.message);
         throw error;
       }
+      const currentAlias = await getAlias(domain, projectId);
+      if (currentAlias?.deploymentId === deployment.id) {
+        await restoreUnexpectedStagingAlias(
+          deployment,
+          projectId,
+          domain,
+          "Staging domain unexpectedly points to the candidate",
+        );
+      }
       appendOutput("deployment_id", verified.deploymentId);
       appendOutput("deployment_url", verified.deploymentUrl);
       console.log("Vercel candidate is READY, unaliased, and matches the exact Staging commit.");
+      console.log(JSON.stringify({
+        deploymentId: verified.deploymentId,
+        deploymentUrl: verified.deploymentUrl,
+      }));
       return;
     }
     await delay(5_000);
