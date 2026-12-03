@@ -5,7 +5,8 @@ morale.gg is a working information and statistics system for organized multiplay
 ## Project Submission
 
 - [Staging application](https://staging.morale.gg) — custom access code, then
-  normal Google authentication; no shared code is published here
+  normal Google authentication (server-verified Developers are code-exempt);
+  no shared code is published here
 - [Working Application / Run Instructions](#setup)
 - [GitHub Repository](https://github.com/n-nu/morale.gg)
 - [Requirements](docs/MVP_REQUIREMENTS.md)
@@ -25,7 +26,8 @@ morale.gg is a working information and statistics system for organized multiplay
 **Release status:** The live Staging application is at
 `https://staging.morale.gg` and is protected by the application-side temporary
 access gateway. An authorized access code is followed by ordinary Google
-authentication. Production is intentionally not launched; the current
+authentication, or Developers may sign in directly at the gateway without a
+code. Production is intentionally not launched; the current
 Staging commit is not a tagged `v1.0` release.
 
 **Repository status:** This is a private educational project (`package.json`
@@ -298,9 +300,10 @@ an explicit strategy. Environment changes require a new deployment.
 It is ordinary application functionality (valid in Staging and future
 Production) and requires an authenticated Auth.js User whose `User.id` is in
 `WEBSITE_ADMIN_USER_IDS`; everyone else receives 404. Unit-scoped roles such
-as Commander or Manager never grant access. On Staging it stays behind the
-Staging access gateway like other application pages; it is not gated by
-`STAGING_ACCESS_ENABLED`.
+as Commander or Manager never grant access. On Staging, authenticated Developers
+are exempt from the Staging access-code gateway, including on `/dev`; other
+accounts still require valid Staging access. Developer authorization itself is
+not gated by `STAGING_ACCESS_ENABLED`.
 
 `/admin/root-nations` lists existing Root Nations and bootstraps new ones: the
 administrator enters the Nation profile and the website-account email of an
@@ -343,9 +346,12 @@ authorization matrix and the wipe/reseed behavior against a disposable schema.
 
 ### Staging Access Gateway
 
-The canonical Staging deployment requires a temporary server-controlled access
-session before application content is served. It is separate from Google login
-and application roles. Set `APP_ENV="staging"` and
+The canonical Staging deployment requires either a valid temporary
+server-controlled access session or a server-verified authenticated Developer
+before application content is served while the access-code gateway is enabled.
+Ordinary authenticated users and Community
+Administrators, regardless of rank, still require valid Staging access. An access
+code grants no application authority. Set `APP_ENV="staging"` and
 `STAGING_ACCESS_ENABLED="true"` on the Staging deployment, plus separate
 `STAGING_ACCESS_CODE_SECRET` and `STAGING_ACCESS_SESSION_SECRET` values. Do not
 enable the gateway in ordinary Preview or Production environments. Production
@@ -359,12 +365,49 @@ value field, without literal quotes or JSON brackets. Surrounding whitespace on
 each entry is trimmed; empty entries (including trailing commas) deny access.
 No additional Owner or application role is required.
 
-Sign in with Google at `/api/auth/signin`, then open `/admin/staging`.
-This exact route does not require a tester code, so administrators can create
-the first grant; its page and server actions still require Staging, an
-authenticated database User ID, and an exact allowlist match. Other application
-pages remain behind the gateway. The old `/staging-admin` URL redirects to the
-new route and does not provide a separate implementation. Enter a purpose, expiration
+On `/dev`, Developers can use **Staging access-code gateway** to enable or
+disable the access-code requirement for everyone on Staging. It defaults to
+**Enabled**. When disabled, visitors can browse without a code and
+`/staging-access` redirects to the home page. Google authentication and all
+application permissions, including Developer-only `/dev` access, remain
+unchanged. The control is unavailable outside Staging and cannot be used by
+Community Administrators.
+
+The setting is stored in the environment's database, not in a browser cookie or
+process variable, and is read on each protected server request. Changes apply
+on the next server request without a redeploy. Re-enabling the gateway restores
+normal grant/session validation and the Developer exemption; existing grants
+and sessions are not deleted or extended. Staging data wipes preserve the
+setting. Apply the additive `20261203160500_staging_access_settings` migration
+through the normal migration process before deploying this version. Missing
+settings default to enabled; storage errors do not silently disable the gate.
+The deployment environment markers are not changed by this control:
+Staging-only tools remain available, `/dev/sign-in` remains unavailable on
+Staging, and Production authentication is unaffected.
+
+Use **Sign in with Google** directly on `/staging-access`. The server action
+uses the existing Google OAuth provider and returns to the gateway. Only an
+unexpired Auth.js database session whose User ID matches the server-side
+`WEBSITE_ADMIN_USER_IDS` allowlist exempts its holder, across all application
+pages including `/dev`. A verified Developer is redirected from the gateway to
+the application; signing in as any other account leaves code redemption
+available. Client-provided identity/role claims and request headers cannot grant
+the exemption.
+
+Staging middleware runs in Node.js to reuse the existing database-backed
+Auth.js verifier and validate Staging grants before protected requests,
+including server actions, execute. It overwrites the public-route marker rather
+than trusting a client-supplied header. The root layout retains an independent
+server-side access check. Non-Staging requests do not invoke this middleware
+authorization flow; Production authentication and environment precedence are
+unchanged. No separate auth service, new credentials, or deployment/provider
+configuration is required.
+
+Developers can open `/dev/staging` without a tester code to create the first
+grant; its page and server actions still require Staging, an authenticated
+database User ID, and an exact allowlist match. The old `/staging-admin` URL
+redirects to the new route and does not provide a separate implementation.
+Enter a purpose, expiration
 (1–30 days), and optional redemption limit, then copy the code shown once.
 Send the code to the tester. `/staging-access` accepts readable codes, creates
 an HttpOnly staging cookie, and then continues to normal application auth.

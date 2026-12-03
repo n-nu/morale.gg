@@ -3,9 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { getAuthenticatedUserId, isWebsiteAdmin } from "@/lib/website-admin";
-import { isStagingAccessEnabled } from "@/lib/staging-access";
+import { isStagingAccessEnabled, isStagingAccessRequired } from "@/lib/staging-access";
 import { isStagingMaintenanceEnabled } from "@/lib/staging-maintenance";
 import { prisma } from "@/lib/prisma";
+
+import { setStagingAccessEnabledAction } from "./staging-access-actions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Developer administration · morale.gg" };
@@ -13,9 +15,11 @@ export const metadata: Metadata = { title: "Developer administration · morale.g
 export default async function DeveloperDashboard() {
   const userId = await getAuthenticatedUserId();
   if (!userId || !isWebsiteAdmin({ id: userId })) notFound();
-  const [rootNationCount, userCount] = await Promise.all([
+  const staging = isStagingAccessEnabled();
+  const [rootNationCount, userCount, stagingAccessRequired] = await Promise.all([
     prisma.rootUnit.count(),
     prisma.user.count(),
+    isStagingAccessRequired(),
   ]);
 
   return (
@@ -36,13 +40,32 @@ export default async function DeveloperDashboard() {
           </div>
         ))}
       </dl>
+      {staging && (
+        <section className="rounded-[10px] border border-edge bg-surface p-5" aria-labelledby="staging-access-heading">
+          <h2 id="staging-access-heading" className="text-lg font-bold text-white">Staging access-code gateway</h2>
+          <p role="status" className="mt-2 text-sm font-bold text-gold">
+            {stagingAccessRequired ? "Enabled" : "Disabled"}
+          </p>
+          <p className="mt-2 text-sm text-muted">
+            When disabled, anyone can browse Staging without an access code. Google
+            authentication and application permissions still apply. Developers remain
+            code-exempt when the gateway is enabled.
+          </p>
+          <form action={setStagingAccessEnabledAction} className="mt-4">
+            <input type="hidden" name="enabled" value={String(!stagingAccessRequired)} />
+            <button type="submit" className="rounded border border-edge px-4 py-2 text-sm font-bold text-white hover:border-gold">
+              {stagingAccessRequired ? "Disable access-code requirement" : "Enable access-code requirement"}
+            </button>
+          </form>
+        </section>
+      )}
       <section className="rounded-[10px] border border-edge bg-surface p-5">
         <h2 className="text-lg font-bold text-white">Platform tools</h2>
         <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
           <li><Link className="font-bold text-gold hover:underline" href="/dev/admins">Community Administrators</Link></li>
           <li><Link className="font-bold text-gold hover:underline" href="/dev/root-nations">Root Nations</Link></li>
           <li><Link className="font-bold text-gold hover:underline" href="/dev/game">Game Updates</Link></li>
-          {isStagingAccessEnabled() && <li><Link className="font-bold text-gold hover:underline" href="/dev/staging">Staging Access</Link></li>}
+          {staging && <li><Link className="font-bold text-gold hover:underline" href="/dev/staging">Staging Access</Link></li>}
           {isStagingMaintenanceEnabled() && <li><span className="text-muted">Staging Maintenance remains available in this Developer area.</span></li>}
         </ul>
       </section>

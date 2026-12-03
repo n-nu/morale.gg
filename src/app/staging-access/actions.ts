@@ -16,6 +16,13 @@ import {
 
 export type RedeemStagingResult = { error: string | null };
 
+export async function signInStagingDeveloperAction(): Promise<void> {
+  if (!isStagingAccessEnabled()) notFound();
+
+  const { signIn } = await import("@/auth");
+  await signIn("google", { redirectTo: "/staging-access" });
+}
+
 export async function redeemStagingAccessAction(
   _previous: RedeemStagingResult,
   formData: FormData,

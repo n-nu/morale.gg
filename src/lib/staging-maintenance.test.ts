@@ -130,6 +130,9 @@ test("the Staging wipe removes domain data, preserves auth and gateway records, 
         expiresAt: new Date(Date.now() + 86_400_000),
       },
     });
+    const gatewaySettings = await db.stagingAccessSettings.create({
+      data: { enabled: false, updatedByUserId: admin.id },
+    });
 
     // Synthetic domain world: the existing minimal demo seed plus catalog and
     // delegation records the seed does not create, to exercise every wipe path.
@@ -234,6 +237,10 @@ test("the Staging wipe removes domain data, preserves auth and gateway records, 
       assert.ok(survivingGrant);
       assert.equal(survivingGrant.revokedAt, null);
       assert.equal(survivingGrant.sessions.length, 1);
+      assert.deepEqual(
+        await db!.stagingAccessSettings.findUnique({ where: { id: gatewaySettings.id } }),
+        gatewaySettings,
+      );
 
       const migrationsRows = await client.query(`SELECT "migration_name" FROM "${schema}"."_prisma_migrations"`);
       assert.deepEqual(migrationsRows.rows, [{ migration_name: "baseline" }]);

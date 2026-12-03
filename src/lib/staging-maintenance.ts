@@ -156,7 +156,8 @@ async function deleteCommandGroups(tx: TxClient): Promise<number> {
  *
  * - Preserved: every Auth.js identity record (`User`, `Account`, `Session`,
  *   `VerificationToken`), the Staging access gateway (`StagingAccessGrant`,
- *   `StagingAccessSession`), the schema itself, and `_prisma_migrations`.
+ *   `StagingAccessSession`, `StagingAccessSettings`), the schema itself, and
+ *   `_prisma_migrations`.
  * - Removed: Audits and their children, Event battle structure and results,
  *   Event participation and Events, Player/Unit memberships and authority
  *   records, Rank/Award catalogs and grants, Players, Units, and Root Nations.
