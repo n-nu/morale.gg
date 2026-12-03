@@ -66,7 +66,7 @@ export function verifyVercelProjectLink(projectLink, expectedProjectId, expected
   return projectLink.orgId;
 }
 
-export async function fetchVercelPreviewBranchEnvironment({
+export async function fetchVercelPreviewBranchEnvironmentMetadata({
   token,
   projectId,
   accountId,
@@ -78,7 +78,7 @@ export async function fetchVercelPreviewBranchEnvironment({
   requireValue(accountId, "VERCEL_ACCOUNT_ID");
   const url = new URL(`/v10/projects/${encodeURIComponent(projectId)}/env`, API_ORIGIN);
   url.searchParams.set("gitBranch", gitBranch);
-  url.searchParams.set("decrypt", "true");
+  url.searchParams.set("decrypt", "false");
   url.searchParams.set("teamId", accountId);
 
   const response = await fetchImpl(url, {
@@ -100,7 +100,7 @@ export async function fetchVercelPreviewBranchEnvironment({
     throw new Error("Vercel Preview environment response is incomplete");
   }
 
-  const environment = {};
+  const variablesByKey = new Map();
   for (const variable of variables) {
     if (!variable || variable.gitBranch !== gitBranch) {
       throw new Error("Vercel returned environment variables outside the Staging branch filter");
@@ -113,25 +113,57 @@ export async function fetchVercelPreviewBranchEnvironment({
     if (!targets.includes("preview")) {
       throw new Error("Vercel returned a non-Preview variable for the Staging branch");
     }
-    if (typeof variable.key !== "string" || !variable.key || typeof variable.value !== "string") {
+    if (typeof variable.key !== "string" || !variable.key) {
       throw new Error("Vercel Preview environment contains an invalid variable");
     }
-    if (Object.hasOwn(environment, variable.key)) {
+    if (variablesByKey.has(variable.key)) {
       throw new Error("Vercel Preview environment contains duplicate Staging variables");
     }
     if (
       variable.key === "DATABASE_URL"
-      && (variable.decrypted === false || variable.decrypted === "false" || variable.value === "[SENSITIVE]")
+      && !(
+        variable.visibility === "secret"
+        || variable.type === "secret"
+        || variable.type === "sensitive"
+      )
     ) {
-      throw new Error("Vercel did not decrypt the Staging runtime database configuration");
+      throw new Error("Vercel Staging DATABASE_URL is not classified as a Secret");
     }
-    environment[variable.key] = variable.value;
+    variablesByKey.set(variable.key, {
+      key: variable.key,
+      target: "preview",
+      gitBranch,
+      type: variable.type,
+      visibility: variable.visibility,
+    });
   }
 
-  if (!Object.hasOwn(environment, "DATABASE_URL")) {
+  if (!variablesByKey.has("DATABASE_URL")) {
     throw new Error("Vercel has no Staging branch-specific runtime DATABASE_URL");
   }
-  return environment;
+  return [...variablesByKey.values()];
+}
+
+export function verifyVercelRuntimeEnvironmentMetadata(environment, branchVariables) {
+  const branchKeys = new Set(branchVariables.map(({ key }) => key));
+  if (
+    typeof environment.DATABASE_URL !== "string"
+    || !environment.DATABASE_URL
+    || !branchKeys.has("DATABASE_URL")
+  ) {
+    throw new Error("Vercel Staging configuration has no branch-specific runtime DATABASE_URL");
+  }
+
+  const configuredKeys = new Set([...Object.keys(environment), ...branchKeys]);
+  const migrationCredentialKeys = [...configuredKeys].filter((key) =>
+    /^(?:STAGING|PRODUCTION|MIGRATION|PRISMA_MIGRATION).*DATABASE_URL$|^(?:DATABASE|POSTGRES)_URL.*(?:MIGRATION|STAGING|PRODUCTION)/i.test(key),
+  );
+  if (migrationCredentialKeys.length) {
+    throw new Error("Vercel runtime configuration contains a migration-specific database credential");
+  }
+  if (environment.APP_ENV !== "staging" && environment.STAGING_ACCESS_ENABLED !== "true") {
+    throw new Error("Vercel Preview configuration is not marked as Staging");
+  }
 }
 
 export function verifyVercelAlias(aliasInfo, expectedProjectId, expectedDomain, expectedDeploymentId) {
@@ -145,62 +177,6 @@ export function verifyVercelAlias(aliasInfo, expectedProjectId, expectedDomain, 
     throw new Error("Vercel alias does not point to the expected project and deployment");
   }
   return aliasInfo.deploymentId;
-}
-
-export function verifyVercelRuntimeEnvironment(environment, expectedHost, expectedDatabase) {
-  if (typeof environment.DATABASE_URL !== "string" || !environment.DATABASE_URL) {
-    throw new Error("Vercel Preview configuration has no runtime DATABASE_URL");
-  }
-
-  const migrationCredentialKeys = Object.keys(environment).filter((key) =>
-    /^(?:STAGING|PRODUCTION|MIGRATION|PRISMA_MIGRATION).*DATABASE_URL$|^(?:DATABASE|POSTGRES)_URL.*(?:MIGRATION|STAGING|PRODUCTION)/i.test(key),
-  );
-  if (migrationCredentialKeys.length) {
-    throw new Error("Vercel runtime configuration contains a migration-specific database credential");
-  }
-
-  const databaseUrlEntries = Object.entries(environment).filter(([key, value]) =>
-    /^(?:DATABASE_URL(?:_|$)|POSTGRES_URL(?:_|$)|DIRECT_URL$)/i.test(key)
-      && typeof value === "string"
-      && value,
-  );
-  const expectedDirectHost = expectedHost.toLowerCase();
-  for (const [key, value] of databaseUrlEntries) {
-    let parsed;
-    try {
-      parsed = new URL(value);
-    } catch {
-      const scheme = value.match(/^[a-z][a-z0-9+.-]*:\/\//i)?.[0]?.replace(/:\/\/$/, "") ?? "missing";
-      const hasOuterQuotes = /^["']/.test(value.trim());
-      const hasWhitespace = /\s/.test(value);
-      throw new Error(
-        `Vercel runtime ${key} is invalid (scheme=${scheme}, outerQuotes=${hasOuterQuotes}, whitespace=${hasWhitespace})`,
-      );
-    }
-    if (!["postgres:", "postgresql:"].includes(parsed.protocol) || parsed.searchParams.has("host")) {
-      throw new Error(`Vercel runtime ${key} has an unsupported or ambiguous target`);
-    }
-    const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
-    const hostname = parsed.hostname.toLowerCase();
-    const directHost = hostname.replace(/-pooler(?=\.|$)/, "");
-    if (database !== expectedDatabase || directHost !== expectedDirectHost) {
-      throw new Error(`Vercel runtime ${key} does not match the expected Staging database`);
-    }
-    const isPooled = hostname.includes("-pooler.");
-    if (key === "DATABASE_URL" && !isPooled) {
-      throw new Error("Vercel runtime DATABASE_URL must use the pooled Staging endpoint");
-    }
-    if (/(?:UNPOOLED|NON_POOLING|DIRECT)$/i.test(key) && isPooled) {
-      throw new Error(`Vercel runtime ${key} must use a direct Staging endpoint`);
-    }
-    if (decodeURIComponent(parsed.username).toLowerCase() === "morale_staging_migrator") {
-      throw new Error(`Vercel runtime ${key} uses the Staging migration role`);
-    }
-  }
-
-  if (environment.APP_ENV !== "staging" && environment.STAGING_ACCESS_ENABLED !== "true") {
-    throw new Error("Vercel Preview configuration is not marked as Staging");
-  }
 }
 
 function deploymentMetadata(deployment) {

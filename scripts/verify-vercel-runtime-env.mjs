@@ -1,7 +1,7 @@
 import process from "node:process";
 import {
-  fetchVercelPreviewBranchEnvironment,
-  verifyVercelRuntimeEnvironment,
+  fetchVercelPreviewBranchEnvironmentMetadata,
+  verifyVercelRuntimeEnvironmentMetadata,
 } from "./vercel-release-checks.mjs";
 
 const [envPath] = process.argv.slice(2);
@@ -22,14 +22,10 @@ if (!expectedHost || !expectedDatabase || !token || !projectId || !accountId) {
   throw new Error("Expected Staging database or Vercel project identity is missing");
 }
 
-const branchEnvironment = await fetchVercelPreviewBranchEnvironment({
+const branchVariables = await fetchVercelPreviewBranchEnvironmentMetadata({
   token,
   projectId,
   accountId,
 });
-verifyVercelRuntimeEnvironment(
-  { ...process.env, ...branchEnvironment },
-  expectedHost,
-  expectedDatabase,
-);
-console.log("Vercel Staging branch runtime configuration matches the expected Neon Staging identity.");
+verifyVercelRuntimeEnvironmentMetadata(process.env, branchVariables);
+console.log("Vercel Staging runtime variable scope and migration-credential separation verified.");

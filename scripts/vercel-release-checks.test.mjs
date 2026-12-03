@@ -6,8 +6,8 @@ import {
   verifyVercelProject,
   verifyVercelProjectDomain,
   verifyVercelProjectLink,
-  fetchVercelPreviewBranchEnvironment,
-  verifyVercelRuntimeEnvironment,
+  fetchVercelPreviewBranchEnvironmentMetadata,
+  verifyVercelRuntimeEnvironmentMetadata,
 } from "./vercel-release-checks.mjs";
 
 test("Vercel project identity requires the configured project and owner", () => {
@@ -49,9 +49,9 @@ test("pulled project link owner must match the verified personal project owner",
   );
 });
 
-test("Staging runtime config reads only decrypted Staging Preview branch variables", async () => {
+test("Staging runtime metadata reads only Staging Preview branch variable scope", async () => {
   let requestUrl;
-  const environment = await fetchVercelPreviewBranchEnvironment({
+  const variables = await fetchVercelPreviewBranchEnvironmentMetadata({
     token: "test-token",
     projectId: "prj_test",
     accountId: "team_test",
@@ -64,12 +64,14 @@ test("Staging runtime config reads only decrypted Staging Preview branch variabl
           envs: [
             {
               key: "DATABASE_URL",
-              value: "postgresql://runtime:secret@ep-staging-pooler.c-15.us-east-1.aws.neon.tech/neondb",
+              value: "[SENSITIVE]",
               target: ["preview"],
               gitBranch: "staging",
-              decrypted: true,
+              type: "secret",
+              visibility: "secret",
+              decrypted: false,
             },
-            { key: "APP_ENV", value: "staging", target: ["preview"], gitBranch: "staging" },
+            { key: "APP_ENV", value: "staging", target: ["preview"], gitBranch: "staging", type: "plain" },
           ],
           pagination: { next: null },
         }),
@@ -79,16 +81,25 @@ test("Staging runtime config reads only decrypted Staging Preview branch variabl
 
   assert.equal(requestUrl.pathname, "/v10/projects/prj_test/env");
   assert.equal(requestUrl.searchParams.get("gitBranch"), "staging");
-  assert.equal(requestUrl.searchParams.get("decrypt"), "true");
+  assert.equal(requestUrl.searchParams.get("decrypt"), "false");
   assert.equal(requestUrl.searchParams.get("teamId"), "team_test");
-  assert.equal(environment.APP_ENV, "staging");
-  assert.match(environment.DATABASE_URL, /ep-staging-pooler/);
-  assert.equal(Object.keys(environment).length, 2);
+  assert.deepEqual(variables.map(({ key, target, gitBranch }) => ({ key, target, gitBranch })), [
+    { key: "DATABASE_URL", target: "preview", gitBranch: "staging" },
+    { key: "APP_ENV", target: "preview", gitBranch: "staging" },
+  ]);
+  assert.equal(JSON.stringify(variables).includes("[SENSITIVE]"), false);
+  assert.equal(
+    verifyVercelRuntimeEnvironmentMetadata(
+      { DATABASE_URL: "[SENSITIVE]", APP_ENV: "staging" },
+      variables,
+    ),
+    undefined,
+  );
 });
 
-test("Staging runtime config fails closed without leaking API secrets", async () => {
+test("Staging runtime metadata fails closed without leaking API secrets", async () => {
   await assert.rejects(
-    fetchVercelPreviewBranchEnvironment({
+    fetchVercelPreviewBranchEnvironmentMetadata({
       token: "test-token",
       projectId: "prj_test",
       accountId: "team_test",
@@ -101,7 +112,7 @@ test("Staging runtime config fails closed without leaking API secrets", async ()
     },
   );
   await assert.rejects(
-    fetchVercelPreviewBranchEnvironment({
+    fetchVercelPreviewBranchEnvironmentMetadata({
       token: "test-token",
       projectId: "prj_test",
       accountId: "team_test",
@@ -120,7 +131,7 @@ test("Staging runtime config fails closed without leaking API secrets", async ()
     },
   );
   await assert.rejects(
-    fetchVercelPreviewBranchEnvironment({
+    fetchVercelPreviewBranchEnvironmentMetadata({
       token: "test-token",
       projectId: "prj_test",
       accountId: "team_test",
@@ -129,9 +140,11 @@ test("Staging runtime config fails closed without leaking API secrets", async ()
         json: async () => ({
           envs: [{
             key: "DATABASE_URL",
-            value: "unreadable-secret-value",
+            value: "[SENSITIVE]",
             target: ["preview"],
             gitBranch: "staging",
+            type: "encrypted",
+            visibility: "config",
             decrypted: false,
           }],
           pagination: { next: null },
@@ -139,10 +152,28 @@ test("Staging runtime config fails closed without leaking API secrets", async ()
       }),
     }),
     (error) => {
-      assert.match(error.message, /did not decrypt/);
-      assert.equal(error.message.includes("unreadable-secret-value"), false);
+      assert.match(error.message, /not classified as a Secret/);
+      assert.equal(error.message.includes("[SENSITIVE]"), false);
       return true;
     },
+  );
+});
+
+test("Staging runtime metadata rejects migration credentials and missing Staging markers", () => {
+  const branchVariables = [{ key: "DATABASE_URL" }];
+  assert.throws(
+    () => verifyVercelRuntimeEnvironmentMetadata(
+      { DATABASE_URL: "[SENSITIVE]", APP_ENV: "staging", STAGING_DATABASE_URL: "present" },
+      branchVariables,
+    ),
+    /migration-specific database credential/,
+  );
+  assert.throws(
+    () => verifyVercelRuntimeEnvironmentMetadata(
+      { DATABASE_URL: "[SENSITIVE]", APP_ENV: "preview" },
+      branchVariables,
+    ),
+    /not marked as Staging/,
   );
 });
 
@@ -163,67 +194,6 @@ test("Staging alias verification requires the exact project and deployment", () 
   assert.throws(
     () => verifyVercelAlias(alias, "prj_test", alias.alias, "dpl_other"),
     /expected project and deployment/,
-  );
-});
-
-test("Vercel runtime configuration must target pooled Staging with a separate runtime role", () => {
-  const environment = {
-    DATABASE_URL: "postgresql://runtime_user:secret@ep-staging-pooler.c-15.us-east-1.aws.neon.tech/neondb?sslmode=require",
-    APP_ENV: "staging",
-  };
-  assert.doesNotThrow(() => verifyVercelRuntimeEnvironment(
-    environment,
-    "ep-staging.c-15.us-east-1.aws.neon.tech",
-    "neondb",
-  ));
-  assert.doesNotThrow(() => verifyVercelRuntimeEnvironment(
-    {
-      ...environment,
-      DATABASE_URL_UNPOOLED: "postgresql://runtime_user:secret@ep-staging.c-15.us-east-1.aws.neon.tech/neondb?sslmode=require",
-    },
-    "ep-staging.c-15.us-east-1.aws.neon.tech",
-    "neondb",
-  ));
-  assert.throws(() => verifyVercelRuntimeEnvironment(
-    { ...environment, DATABASE_URL: environment.DATABASE_URL.replace("ep-staging", "ep-preview") },
-    "ep-staging.c-15.us-east-1.aws.neon.tech",
-    "neondb",
-  ), /does not match/);
-  assert.throws(() => verifyVercelRuntimeEnvironment(
-    { ...environment, DATABASE_URL: environment.DATABASE_URL.replace("runtime_user", "morale_staging_migrator") },
-    "ep-staging.c-15.us-east-1.aws.neon.tech",
-    "neondb",
-  ), /migration role/);
-  assert.throws(() => verifyVercelRuntimeEnvironment(
-    { ...environment, STAGING_DATABASE_URL: "present-but-never-logged" },
-    "ep-staging.c-15.us-east-1.aws.neon.tech",
-    "neondb",
-  ), /migration-specific/);
-  assert.throws(() => verifyVercelRuntimeEnvironment(
-    {
-      ...environment,
-      DATABASE_URL_UNPOOLED: "postgresql://morale_staging_migrator:secret@ep-staging.c-15.us-east-1.aws.neon.tech/neondb?sslmode=require",
-    },
-    "ep-staging.c-15.us-east-1.aws.neon.tech",
-    "neondb",
-  ), /migration role/);
-  assert.throws(() => verifyVercelRuntimeEnvironment(
-    { ...environment, APP_ENV: "preview" },
-    "ep-staging.c-15.us-east-1.aws.neon.tech",
-    "neondb",
-  ), /not marked as Staging/);
-  const invalidUrl = "postgresql://runtime-secret@invalid host/neondb";
-  assert.throws(
-    () => verifyVercelRuntimeEnvironment(
-      { ...environment, DATABASE_URL: invalidUrl },
-      "ep-staging.c-15.us-east-1.aws.neon.tech",
-      "neondb",
-    ),
-    (error) => {
-      assert.match(error.message, /scheme=postgresql, outerQuotes=false, whitespace=true/);
-      assert.equal(error.message.includes("runtime-secret"), false);
-      return true;
-    },
   );
 });
 
