@@ -380,6 +380,7 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   const projectLink = workflow.indexOf("name: Verify pulled project owner and project ID");
   const runtimeCheck = workflow.indexOf("name: Verify runtime target and migration credential separation");
   const vercelBuild = workflow.indexOf("name: Build exact release commit");
+  const vercelDeploy = workflow.indexOf("name: Deploy exact commit as an unaliased Preview candidate");
   const deploymentCheck = workflow.indexOf("name: Verify candidate deployment readiness and exact commit");
   const commitCheck = activateJob.indexOf('node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"');
   const activation = activateJob.indexOf("node scripts/vercel-release-checks.mjs activate-alias");
@@ -408,6 +409,11 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.match(migrationJob, /node scripts\/verify-vercel-runtime-env\.mjs \.vercel\/\.env\.preview\.local/);
   assert.match(migrationJob, /name: Verify runtime target and migration credential separation[\s\S]*VERCEL_TOKEN: \$\{\{ secrets\.VERCEL_TOKEN \}\}/);
   assert.ok(vercelPull >= 0 && vercelPull < projectLink && projectLink < runtimeCheck && runtimeCheck < vercelBuild);
+  const buildStep = workflow.slice(vercelBuild, vercelDeploy);
+  assert.match(buildStep, /APP_ENV: staging/);
+  assert.match(buildStep, /STAGING_RUNTIME_EXPECTED_DATABASE_HOST: \$\{\{ vars\.STAGING_NEON_DATABASE_HOST \}\}/);
+  assert.match(buildStep, /STAGING_RUNTIME_EXPECTED_DATABASE_NAME: \$\{\{ vars\.STAGING_NEON_DATABASE_NAME \}\}/);
+  assert.doesNotMatch(buildStep, /STAGING_DATABASE_URL|PRODUCTION_DATABASE_URL/);
   assert.ok(migrationStatus < vercelBuild && deploymentCheck > vercelBuild);
   assert.match(workflow, /STAGING_RELEASE_ENABLED/);
   assert.match(workflow, /operation:[\s\S]*- diagnostics/);

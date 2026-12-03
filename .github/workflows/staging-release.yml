@@ -171,6 +171,9 @@ jobs:
       - name: Build exact release commit
         run: npx vercel@68.2.0 build --yes
         env:
+          APP_ENV: staging
+          STAGING_RUNTIME_EXPECTED_DATABASE_HOST: ${{ vars.STAGING_NEON_DATABASE_HOST }}
+          STAGING_RUNTIME_EXPECTED_DATABASE_NAME: ${{ vars.STAGING_NEON_DATABASE_NAME }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Deploy exact commit as an unaliased Preview candidate
         id: deploy
