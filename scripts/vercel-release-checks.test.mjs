@@ -9,6 +9,7 @@ import {
   fetchVercelPreviewBranchEnvironmentMetadata,
   verifyVercelRuntimeEnvironmentMetadata,
   normalizeVercelDeploymentHostname,
+  createVercelDeploymentApiUrl,
 } from "./vercel-release-checks.mjs";
 
 test("Vercel project identity requires the configured project and owner", () => {
@@ -233,7 +234,15 @@ test("candidate must be ready, unaliased, and match the exact Staging commit", (
       expectedCommit: "a".repeat(40),
       stagingDomain: "staging.morale.gg",
     }),
-    /already has the Staging domain/,
+    /already has the Staging domain alias/,
+  );
+  assert.throws(
+    () => verifyVercelDeployment({ ...deployment, alias: undefined }, {
+      expectedProjectId: "prj_test",
+      expectedCommit: "a".repeat(40),
+      stagingDomain: "staging.morale.gg",
+    }),
+    /aliases metadata is missing/,
   );
 });
 
@@ -254,4 +263,14 @@ test("Vercel deployment URLs normalize to safe HTTPS Preview hostnames", () => {
   ]) {
     assert.throws(() => normalizeVercelDeploymentHostname(value), /invalid deployment URL/);
   }
+});
+
+test("deployment API requests are scoped to the verified account", () => {
+  const url = new URL(createVercelDeploymentApiUrl(
+    "morale-rbka8nqm6-moralegg.vercel.app",
+    "team_test",
+  ));
+  assert.equal(url.pathname, "/v13/deployments/morale-rbka8nqm6-moralegg.vercel.app");
+  assert.equal(url.searchParams.get("withGitRepoInfo"), "true");
+  assert.equal(url.searchParams.get("teamId"), "team_test");
 });

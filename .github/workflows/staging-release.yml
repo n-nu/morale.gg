@@ -7,12 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Run isolated Vercel diagnostics or release the Staging branch tip
+        description: Run isolated Vercel checks or release the Staging branch tip
         required: true
         type: choice
         options:
           - diagnostics
+          - inspect-candidate
           - release
+      candidate_url:
+        description: Existing Vercel Preview hostname for read-only inspection
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,6 +36,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           OPERATION: ${{ inputs.operation }}
+          CANDIDATE_URL: ${{ inputs.candidate_url }}
           REF: ${{ github.ref }}
           STAGING_RELEASE_ENABLED: ${{ vars.STAGING_RELEASE_ENABLED }}
         run: |
@@ -42,12 +48,16 @@ jobs:
             echo "Staging operations must be dispatched from the staging branch."
             exit 1
           fi
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$OPERATION" == "inspect-candidate" && -z "$CANDIDATE_URL" ]]; then
+            echo "Read-only candidate inspection requires candidate_url."
+            exit 1
+          fi
           echo "Staging operation request is valid."
 
   verify-project-domain:
     name: Verify Staging Vercel project and domain
     needs: validate-request
-    if: ${{ (github.event_name == 'push' && vars.STAGING_RELEASE_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.operation == 'diagnostics') || (github.event_name == 'workflow_dispatch' && inputs.operation == 'release' && vars.STAGING_RELEASE_ENABLED == 'true') }}
+    if: ${{ (github.event_name == 'push' && vars.STAGING_RELEASE_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'diagnostics' || inputs.operation == 'inspect-candidate')) || (github.event_name == 'workflow_dispatch' && inputs.operation == 'release' && vars.STAGING_RELEASE_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: staging
@@ -75,7 +85,7 @@ jobs:
   migrate-and-deploy:
     name: Prepare and deploy Staging candidate
     needs: verify-project-domain
-    if: ${{ needs.verify-project-domain.result == 'success' }}
+    if: ${{ needs.verify-project-domain.result == 'success' && (github.event_name == 'push' || inputs.operation == 'diagnostics' || inputs.operation == 'release') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: staging
@@ -168,6 +178,30 @@ jobs:
         run: node scripts/vercel-release-checks.mjs verify-deployment "$DEPLOYMENT_URL" "$GITHUB_SHA"
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment_url }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+  inspect-candidate:
+    name: Inspect existing Vercel candidate (read-only)
+    needs: verify-project-domain
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'inspect-candidate' && needs.verify-project-domain.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: staging
+    env:
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_ACCOUNT_ID: ${{ needs.verify-project-domain.outputs.account_id }}
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      CANDIDATE_URL: ${{ inputs.candidate_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Read candidate and Staging alias metadata
+        run: node scripts/vercel-release-checks.mjs inspect-candidate "$CANDIDATE_URL" "$GITHUB_SHA"
+        env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   smoke-candidate:
