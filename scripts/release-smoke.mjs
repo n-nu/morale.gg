@@ -8,9 +8,34 @@ const paths = [
   "/players",
   "/api/auth/providers",
 ];
-const headers = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
-  ? { "x-vercel-protection-bypass": process.env.VERCEL_AUTOMATION_BYPASS_SECRET }
-  : undefined;
+const oidcRequestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
+const oidcRequestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+if (!oidcRequestUrl || !oidcRequestToken) {
+  throw new Error("GitHub Actions OIDC credentials are unavailable.");
+}
+
+const requestUrl = new URL(oidcRequestUrl);
+if (requestUrl.protocol !== "https:" || requestUrl.hostname !== "pipelines.actions.githubusercontent.com") {
+  throw new Error("GitHub Actions OIDC request URL is invalid.");
+}
+requestUrl.searchParams.set("audience", "https://github.com/n-nu");
+
+const oidcResponse = await fetch(requestUrl, {
+  headers: {
+    authorization: `Bearer ${oidcRequestToken}`,
+    accept: "application/json",
+  },
+});
+if (!oidcResponse.ok) {
+  throw new Error(`GitHub Actions OIDC token request failed: HTTP ${oidcResponse.status}`);
+}
+
+const oidcPayload = await oidcResponse.json();
+if (typeof oidcPayload.value !== "string" || !oidcPayload.value) {
+  throw new Error("GitHub Actions OIDC token response was invalid.");
+}
+
+const headers = { "x-vercel-trusted-oidc-idp-token": oidcPayload.value };
 
 for (const path of paths) {
   const response = await fetch(`${baseUrl}${path}`, { redirect: "manual", headers });

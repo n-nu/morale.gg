@@ -74,6 +74,11 @@ Vercel:
 4. Never place `STAGING_DATABASE_URL` or `PRODUCTION_DATABASE_URL` in Preview,
    repository variables, or application runtime environment scope.
 5. Confirm the Vercel token can build, deploy, and alias the Staging project.
+6. Keep Deployment Protection enabled. The GitHub Actions Trusted Source is
+   configured for account `n-nu`, repository `n-nu/morale.gg`, workflow
+   `Staging release`, branch `staging`, audience `https://github.com/n-nu`, and
+   Vercel Preview deployments only. The smoke-test job alone receives
+   `id-token: write`; no static automation-bypass secret is used.
 
 Neon:
 
@@ -122,8 +127,9 @@ Configured infrastructure:
   bypass it. The active Staging ruleset requires `CI / Quality`, `CI / Test`,
   and `CI / Build`, and prevents deletion and non-fast-forward updates; it
   requires zero approving reviews.
-- GitHub Actions workflow permissions default to read-only, and the release
-  workflow declares `contents: read`.
+- GitHub Actions workflow permissions default to read-only. The release
+  workflow declares `contents: read`; only its protected-candidate smoke job
+  adds `id-token: write`.
 - No GitHub `production` environment exists. The repository variable
   `PRODUCTION_RELEASE_ENABLED` is explicitly `false`; do not create a
   Production environment or change Production infrastructure as part of
@@ -136,6 +142,9 @@ Configured infrastructure:
   generic Preview target is Neon Preview, the branch override targets Neon
   Staging, and runtime roles are separate from the migration role. Values were
   not read; feature Preview checks continue to pass.
+- The owner confirmed `STAGING_DATABASE_URL` uses the exact Staging endpoint,
+  a direct non-pooled connection, and `morale_staging_migrator`; the Vercel
+  token is scoped to the Morale.gg project. Values remain unread.
 - The `staging.morale.gg` alias points to the Vercel deployment associated
   with Staging commit
   `3b9023864518a05dd5e45c32ec3b0e688a948836`. That source includes the
@@ -162,18 +171,25 @@ Configured infrastructure:
   reached its protected-branch limit. The owner authorized proceeding without
   this control; no paid-plan change is required or planned.
 
-Missing before activation:
+Vercel access and outstanding checks:
 
-- Independently verify the Vercel token's project scope and that
-  `STAGING_DATABASE_URL` uses the exact Staging endpoint and direct,
-  non-pooled host. Secret values remain unread.
-- Confirm protected candidate smoke access; the Vercel deployment-protection
-  configuration has not been verified. If enabled, configure a safe GitHub
-  Actions access path; do not make deployments public. The workflow now
-  supports `VERCEL_AUTOMATION_BYPASS_SECRET` as a request header, but that
-  Vercel secret bypasses protection project-wide. Keep it only in the
-  restricted Staging environment if the owner chooses that option, or use a
-  Vercel Trusted Source instead.
+- The owner selected OIDC Trusted Sources. The rule is configured for account
+  `n-nu`, repository `n-nu/morale.gg`, workflow `Staging release`, branch
+  `staging`, audience `https://github.com/n-nu`, and Preview only. Vercel's
+  saved Trusted Sources list displayed `n-nu/morale.gg@staging` with the
+  `Staging release` workflow and Preview access after adding the rule. The
+  workflow requests a
+  GitHub Actions token with audience `https://github.com/n-nu` and sends it
+  only in Vercel's `x-vercel-trusted-oidc-idp-token` header during smoke tests.
+  The token permission is confined to that job; migration and activation jobs
+  do not receive it. No static automation-bypass secret is used.
+- Trusted Sources are available on all Vercel plans; no plan upgrade is
+  required. A live workflow run is still needed to verify end-to-end token
+  issuance and protected-candidate access.
+- Vercel currently lists `staging.morale.gg` as a Deployment Protection
+  Exception, which makes that existing domain publicly accessible. This task
+  does not add or remove that exception. Candidate smoke tests use the
+  protected, unaliased Vercel deployment URL instead.
 - The two approved migration checksums and data assumptions must still match
   at release time.
 - Create a temporary pre-migration recovery branch immediately before the
@@ -184,11 +200,14 @@ Missing before activation:
 
 ## Latest release workflow safeguards
 
-The Staging workflow now requests the `staging`-branch Preview configuration,
-deploys a prebuilt candidate without assigning the Staging alias, smoke-tests
-that candidate, checks the protected Staging tip immediately before alias
-activation, and aliases only after those checks pass. The migration URL stays
-in the GitHub Staging environment and is not passed to Vercel.
+The Staging workflow uses separate migration/deployment, smoke, and activation
+jobs. It requests the `staging`-branch Preview configuration, deploys a
+prebuilt candidate without assigning the Staging alias, and passes the
+validated deployment hostname between jobs. Only the smoke job receives
+`id-token: write`; it sends the short-lived GitHub OIDC token to the protected
+candidate. Activation waits for that job, checks the protected Staging tip
+immediately before aliasing, and cannot access the migration URL. The migration
+URL is available only to migration/preflight steps and is not passed to Vercel.
 
 The Production release SHA is passed to shell steps through an environment
 variable rather than interpolated into shell source. Production remains
@@ -274,13 +293,12 @@ before activation. The repository does not contain Vercel credentials and
 has not activated this workflow.
 
 The candidate smoke test requires public routes to return HTTP 200 and
-rejects unexpected responses on protected paths. If Vercel deployment
-protection blocks the unaliased deployment, the workflow can send the
-`x-vercel-protection-bypass` header using
-`VERCEL_AUTOMATION_BYPASS_SECRET`. Vercel documents this automation bypass as
-project-wide, so its secret is not configured. Prefer an OIDC Trusted Source
-if available; otherwise keep the bypass secret only in the GitHub Staging
-environment. The protection setting and live smoke path remain unverified.
+rejects unexpected responses on protected paths. It requests a short-lived
+GitHub Actions OIDC token using the audience `https://github.com/n-nu` and
+sends it in Vercel's `x-vercel-trusted-oidc-idp-token` header. Missing OIDC
+credentials, token issuance errors, and invalid responses fail closed. No
+project-wide bypass secret is used. Live candidate smoke and alias operations
+remain unverified until the workflow runs.
 
 ## Recovery procedure
 
@@ -315,9 +333,11 @@ Immediately before the approved Staging release:
 2. **Completed:** Owner confirmed Preview uses Neon Preview, the Staging
    runtime override uses Neon Staging, and both use roles separate from the
    migration role.
-3. **Owner:** Verify the Vercel deployment-protection setting and confirm the
-   unaliased candidate can be smoke-tested without weakening protection. If
-   protection is active, use an approved restricted bypass or Trusted Source.
+3. **Completed in repository and Vercel:** OIDC smoke support is implemented
+   with `id-token: write` on the smoke job only. The saved External Service
+   rule was verified for the exact repository, workflow, branch, audience,
+   and Preview target. A live workflow run is still required to validate the
+   complete protected-candidate path.
 4. **Assistant:** Verify the secret names, role attributes/privileges, branch
    restrictions, CI checks, and exact migration checksums without reading or
    printing secret values. Live Vercel deployment validation requires the
