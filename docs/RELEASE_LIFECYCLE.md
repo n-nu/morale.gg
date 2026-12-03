@@ -68,8 +68,9 @@ GitHub:
 3. `PRODUCTION_RELEASE_ENABLED=false` is explicitly set as a repository
    variable. Do not change it or configure Production as part of Staging
    activation.
-4. Configure the two Staging environment secrets only after their values are
-   created and verified: `STAGING_DATABASE_URL` and `VERCEL_TOKEN`.
+4. Configure the Staging environment secrets only after their values are
+   created and verified: `STAGING_DATABASE_URL`, `VERCEL_TOKEN`, and
+   `VERCEL_ALIAS_TOKEN`.
 5. Keep required CI status checks and non-fast-forward/deletion protections.
 
 Vercel:
@@ -79,7 +80,8 @@ Vercel:
 3. Configure Preview runtime values on the Preview environment only.
 4. Never place `STAGING_DATABASE_URL` or `PRODUCTION_DATABASE_URL` in Preview,
    repository variables, or application runtime environment scope.
-5. Confirm the Vercel token can build, deploy, and alias the Staging project.
+5. Use the project-scoped Vercel token for pull/build/candidate deployment and a
+   team-scoped token only for assigning the Staging alias.
 6. Keep Deployment Protection enabled. The GitHub Actions Trusted Source is
    configured for account `n-nu`, repository `n-nu/morale.gg`, workflow
    `Staging release`, branch `staging`, audience `https://github.com/n-nu`, and
@@ -130,12 +132,13 @@ Configured infrastructure:
 
 - GitHub environment `staging` exists.
 - All eight non-secret Staging variables are configured.
-- The Staging environment has `STAGING_DATABASE_URL` and `VERCEL_TOKEN`
-  configured; values were not read. It has no required reviewers. Its
-  deployment branch policy permits only `staging`, and administrators cannot
-  bypass it. The active Staging ruleset requires `CI / Quality`, `CI / Test`,
-  and `CI / Build`, and prevents deletion and non-fast-forward updates; it
-  requires zero approving reviews.
+- The Staging environment has `STAGING_DATABASE_URL`, `VERCEL_TOKEN`, and
+  `VERCEL_ALIAS_TOKEN` configured; values were not read. The owner confirmed
+  the alias token is scoped to the Morale.gg Vercel team. The environment has
+  no required reviewers. Its deployment branch policy permits only `staging`,
+  and administrators cannot bypass it. The active Staging ruleset requires
+  `CI / Quality`, `CI / Test`, and `CI / Build`, and prevents deletion and
+  non-fast-forward updates; it requires zero approving reviews.
 - GitHub Actions workflow permissions default to read-only. The release
   workflow declares `contents: read`; only its protected-candidate smoke job
   adds `id-token: write`.
@@ -152,8 +155,9 @@ Configured infrastructure:
   Staging, and runtime roles are separate from the migration role. Values were
   not read; feature Preview checks continue to pass.
 - The owner confirmed `STAGING_DATABASE_URL` uses the exact Staging endpoint,
-  a direct non-pooled connection, and `morale_staging_migrator`; the Vercel
-  token is scoped to the Morale.gg project. Values remain unread.
+  a direct non-pooled connection, and `morale_staging_migrator`; `VERCEL_TOKEN`
+  is scoped to the Morale.gg project and `VERCEL_ALIAS_TOKEN` is scoped to the
+  Morale.gg team. GitHub secret names were verified without reading values.
 - The `staging.morale.gg` alias points to the Vercel deployment associated
   with Staging commit
   `3b9023864518a05dd5e45c32ec3b0e688a948836`. That source includes the
@@ -222,12 +226,13 @@ checksums and live Staging assumptions before `prisma migrate deploy`. Prisma
 CLI migration status is checked after deployment, because its pre-deployment
 status command exits nonzero when approved migrations are still pending.
 Every Vercel CLI operation is pinned to version `68.2.0`. After `pull`, the
-workflow verifies the `.vercel/project.json` project ID and carries its
-canonical `orgId` into the build, deploy, and alias steps as the explicit
-`--scope`; the deploy also selects the configured project explicitly. This
-avoids passing the user-facing `VERCEL_ORG_ID` slug to CLI scope resolution.
-Candidate deployment metadata identifies it as a GitHub deployment from
-branch `staging` at the exact release SHA.
+workflow verifies the `.vercel/project.json` project ID and requires its
+canonical `orgId` to identify a team. Build and candidate deployment use that
+canonical team ID with the configured project ID but omit `--scope`, allowing
+the project-scoped deployment token's linked-project fallback. The alias step
+uses the team-scoped token and explicit canonical team scope. Candidate
+deployment metadata identifies it as a GitHub deployment from branch
+`staging` at the exact release SHA.
 
 The Production release SHA is passed to shell steps through an environment
 variable rather than interpolated into shell source. Production remains
@@ -277,15 +282,18 @@ Staging environment variables:
 | `STAGING_NEON_BRANCH_ID` | Expected Neon branch |
 | `STAGING_NEON_DATABASE_NAME` | Expected database name |
 | `STAGING_NEON_DATABASE_HOST` | Required exact direct Neon endpoint host |
-| `VERCEL_ORG_ID` | Vercel team/user organization |
-| `VERCEL_PROJECT_ID` | Vercel project |
+| `VERCEL_ORG_ID` | Vercel organization slug used by the initial pull |
+| `VERCEL_PROJECT_ID` | Vercel project ID; verified against the project link |
 | `STAGING_DOMAIN` | Staging domain or alias |
 
 Staging secrets:
 
 - `STAGING_DATABASE_URL`: direct, non-pooled database URL with migration
   permissions.
-- `VERCEL_TOKEN`: deployment token limited to the Morale.gg project.
+- `VERCEL_TOKEN`: project-scoped token used for pull, build, and candidate
+  deployment.
+- `VERCEL_ALIAS_TOKEN`: Morale.gg team-scoped token used only for assigning the
+  Staging alias. It must not be exposed to the application runtime.
 
 Production environment variables use the `PRODUCTION_*` equivalents plus
 `PRODUCTION_DOMAIN`. Production secret `PRODUCTION_DATABASE_URL` is separate
@@ -301,16 +309,18 @@ Disable automatic Git activation for the Staging and Production Git branches
 before enabling a workflow. The workflows otherwise would race an independent
 Git deployment. Keep Preview Git deployments enabled for feature branches.
 
-Configure the project with `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, and a
-deployment token. For Staging, configure `STAGING_DOMAIN` as the alias target.
-For Production, configure the current production domain and keep Git promotion
-disabled.
+Configure `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `STAGING_DOMAIN`, and the two
+Staging-only GitHub environment secrets. `VERCEL_TOKEN` is project-scoped and
+used for pull/build/deploy; `VERCEL_ALIAS_TOKEN` is team-scoped and exposed
+only to the final alias step. Neither token is a Vercel application runtime
+variable. Keep Production Git promotion disabled.
 
-The workflow explicitly pulls the branch-scoped Preview configuration and
-uses the prebuilt deployment/alias CLI path. The exact token permissions and
-alias operation must still be validated against the active Vercel account
-before activation. The repository does not contain Vercel credentials and
-has not activated this workflow.
+The workflow pulls the branch-scoped Preview configuration using the
+configured project, verifies the linked project ID and team ID, then uses the
+project-scoped token for the exact-commit build and prebuilt candidate
+deployment. The team-scoped alias token is isolated to activation after the
+protected-candidate smoke test and branch-tip check. Neither token is placed in
+application runtime configuration.
 
 The candidate smoke test requires public routes to return HTTP 200 and
 rejects unexpected responses on protected paths. It requests a short-lived
@@ -349,9 +359,10 @@ release. Immediately before execution:
 
 ## Activation sequence
 
-1. **Completed:** Owner set the migration-role password and configured
-   `STAGING_DATABASE_URL` and `VERCEL_TOKEN` in the GitHub `staging`
-   environment. Values remain unread and undisclosed.
+1. **Completed:** Owner configured `STAGING_DATABASE_URL`, project-scoped
+   `VERCEL_TOKEN`, and team-scoped `VERCEL_ALIAS_TOKEN` in the GitHub `staging`
+   environment. Secret names were verified; values remain unread and
+   undisclosed.
 2. **Completed:** Owner confirmed Preview uses Neon Preview, the Staging
    runtime override uses Neon Staging, and both use roles separate from the
    migration role.
@@ -363,7 +374,7 @@ release. Immediately before execution:
 4. **Assistant:** Revalidate the exact live migration assumptions and
    recovery-branch identity immediately before execution. The release
    preflight now blocks if the reviewed schema/data state differs.
-5. **Owner:** Approve merge of PR #57. Do not enable Production.
+5. **Completed:** PRs #57 through #60 are merged. Production remains disabled.
 6. **Owner + assistant:** Immediately before the first Staging release,
    reverify the prepared recovery branch; recheck identity, applied checksums,
    migration history, live migration assumptions, and trigger state. Stop for
