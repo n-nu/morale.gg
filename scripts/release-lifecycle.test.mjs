@@ -363,6 +363,9 @@ test("staging smoke and commit verification precede alias activation", async () 
   const migrationPreflight = workflow.indexOf("name: Preflight migration target");
   const migrationDeploy = workflow.indexOf("name: Deploy pending migrations");
   const migrationStatus = workflow.indexOf("name: Verify migration status");
+  const vercelPull = workflow.indexOf("name: Pull Vercel staging configuration");
+  const projectLink = workflow.indexOf("name: Verify Vercel project link");
+  const vercelBuild = workflow.indexOf("name: Build exact release commit");
   const commitCheck = activateJob.indexOf('node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"');
   const activation = workflow.indexOf("npx vercel@68.2.0 alias set");
 
@@ -372,8 +375,15 @@ test("staging smoke and commit verification precede alias activation", async () 
   assert.ok(workflow.includes("--git-branch=staging"));
   assert.equal((workflow.match(/npx vercel@68\.2\.0/g) || []).length, 4);
   assert.doesNotMatch(workflow, /npx vercel@latest/);
-  assert.equal((workflow.match(/--scope "\$VERCEL_ORG_ID"/g) || []).length, 4);
+  assert.equal((workflow.match(/--scope "\$VERCEL_ORG_ID"/g) || []).length, 3);
+  assert.match(workflow, /pull --yes --environment=preview --git-branch=staging/);
+  assert.doesNotMatch(workflow, /pull --yes --scope/);
   assert.match(workflow, /project\.projectId !== process\.env\.VERCEL_PROJECT_ID/);
+  assert.match(workflow, /!\/\^\[A-Za-z0-9_-\]\+\$\/\.test\(project\.orgId\)/);
+  assert.match(workflow, /org_id=" \+ project\.orgId/);
+  assert.match(workflow, /vercel_org_id: \$\{\{ steps\.project-link\.outputs\.org_id \}\}/);
+  assert.match(workflow, /VERCEL_ORG_ID: \$\{\{ needs\.migrate-and-deploy\.outputs\.vercel_org_id \}\}/);
+  assert.ok(vercelPull >= 0 && vercelPull < projectLink && projectLink < vercelBuild);
   assert.match(workflow, /--project "\$VERCEL_PROJECT_ID"/);
   assert.match(workflow, /--meta githubDeployment=1/);
   assert.match(workflow, /--meta githubCommitRef=staging/);

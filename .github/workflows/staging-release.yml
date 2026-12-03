@@ -20,6 +20,7 @@ jobs:
     environment: staging
     outputs:
       deployment_url: ${{ steps.deploy.outputs.deployment_url }}
+      vercel_org_id: ${{ steps.project-link.outputs.org_id }}
     env:
       RELEASE_DATABASE_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
       RELEASE_DATABASE_ENDPOINT_ID: ${{ vars.STAGING_NEON_ENDPOINT_ID }}
@@ -62,15 +63,17 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Pull Vercel staging configuration
-        run: npx vercel@68.2.0 pull --yes --scope "$VERCEL_ORG_ID" --environment=preview --git-branch=staging
+        run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=staging
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Verify Vercel project link
+        id: project-link
         run: |
-          node -e 'const fs = require("node:fs"); const project = JSON.parse(fs.readFileSync(".vercel/project.json", "utf8")); if (project.projectId !== process.env.VERCEL_PROJECT_ID || !project.orgId) throw new Error("Vercel project link does not match the configured project"); console.log("Vercel project link verified");'
+          node -e 'const fs = require("node:fs"); const project = JSON.parse(fs.readFileSync(".vercel/project.json", "utf8")); if (project.projectId !== process.env.VERCEL_PROJECT_ID || typeof project.orgId !== "string" || !/^[A-Za-z0-9_-]+$/.test(project.orgId)) throw new Error("Vercel project link does not match the configured project"); fs.appendFileSync(process.env.GITHUB_OUTPUT, "org_id=" + project.orgId + "\n"); console.log("Vercel project link verified");'
       - name: Build exact release commit
         run: npx vercel@68.2.0 build --yes --scope "$VERCEL_ORG_ID"
         env:
+          VERCEL_ORG_ID: ${{ steps.project-link.outputs.org_id }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Deploy exact release commit without alias
         id: deploy
@@ -88,6 +91,7 @@ jobs:
           fi
           echo "deployment_url=$DEPLOYMENT_URL" >> "$GITHUB_OUTPUT"
         env:
+          VERCEL_ORG_ID: ${{ steps.project-link.outputs.org_id }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   smoke-candidate:
@@ -120,7 +124,7 @@ jobs:
     timeout-minutes: 10
     environment: staging
     env:
-      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_ORG_ID: ${{ needs.migrate-and-deploy.outputs.vercel_org_id }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
       VERCEL_DEPLOYMENT_URL: ${{ needs.migrate-and-deploy.outputs.deployment_url }}
