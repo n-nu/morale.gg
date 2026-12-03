@@ -129,6 +129,15 @@ test("smoke checks report only the OIDC endpoint origin when it is unexpected", 
   assert.equal(error.message.includes("private"), false);
 });
 
+test("smoke checks do not expose malformed OIDC request URLs", async () => {
+  const error = await runSmokeTest(passingStatus, {
+    requestUrl: "https://[malformed/secret-path?token=private",
+  });
+  assert.match(error.message, /GitHub Actions OIDC request URL is invalid/);
+  assert.equal(error.message.includes("secret-path"), false);
+  assert.equal(error.message.includes("private"), false);
+});
+
 test("smoke checks fail closed when GitHub OIDC token issuance fails", async () => {
   const error = await runSmokeTest(passingStatus, { oidcStatus: 401 });
   assert.match(error.message, /GitHub Actions OIDC token request failed: HTTP 401/);
