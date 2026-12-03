@@ -35,7 +35,13 @@ try {
 } catch {
   throw new Error("GitHub Actions OIDC request URL is invalid.");
 }
-if (requestUrl.protocol !== "https:" || requestUrl.hostname !== "pipelines.actions.githubusercontent.com") {
+if (
+  requestUrl.protocol !== "https:"
+  || requestUrl.hostname !== "pipelines.actions.githubusercontent.com"
+  || requestUrl.port
+  || requestUrl.username
+  || requestUrl.password
+) {
   throw new Error(
     `GitHub Actions OIDC request URL is invalid (protocol ${requestUrl.protocol}, host ${requestUrl.hostname || "unknown"}).`,
   );

@@ -129,6 +129,17 @@ test("smoke checks report only the OIDC endpoint origin when it is unexpected", 
   assert.equal(error.message.includes("private"), false);
 });
 
+test("smoke checks reject OIDC endpoints with user info or a nonstandard port", async () => {
+  for (const requestUrl of [
+    "https://user:private@pipelines.actions.githubusercontent.com/oidc",
+    "https://pipelines.actions.githubusercontent.com:8443/oidc",
+  ]) {
+    const error = await runSmokeTest(passingStatus, { requestUrl });
+    assert.match(error.message, /GitHub Actions OIDC request URL is invalid/);
+    assert.equal(error.message.includes("private"), false);
+  }
+});
+
 test("smoke checks do not expose malformed OIDC request URLs", async () => {
   const error = await runSmokeTest(passingStatus, {
     requestUrl: "https://[malformed/secret-path?token=private",
