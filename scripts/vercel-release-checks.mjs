@@ -161,9 +161,6 @@ export function verifyVercelRuntimeEnvironmentMetadata(environment, branchVariab
   if (migrationCredentialKeys.length) {
     throw new Error("Vercel runtime configuration contains a migration-specific database credential");
   }
-  if (environment.APP_ENV !== "staging" && environment.STAGING_ACCESS_ENABLED !== "true") {
-    throw new Error("Vercel Preview configuration is not marked as Staging");
-  }
 }
 
 export function verifyVercelAlias(aliasInfo, expectedProjectId, expectedDomain, expectedDeploymentId) {

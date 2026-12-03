@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { matchesStagingRuntimeDatabase } from "./staging-runtime-identity";
+import {
+  getStagingRuntimeBuildEnvironment,
+  matchesStagingRuntimeDatabase,
+} from "./staging-runtime-identity";
 
 const runtimePassword = "test-runtime-password";
 const expectedHost = "ep-staging.c-15.us-east-1.aws.neon.tech";
@@ -11,6 +14,16 @@ const identity = {
   expectedDatabase,
   currentDatabase: expectedDatabase,
 };
+
+test("Staging release builds embed the Staging marker only with complete database identity", () => {
+  assert.deepEqual(getStagingRuntimeBuildEnvironment(), {});
+  assert.deepEqual(getStagingRuntimeBuildEnvironment(expectedHost), {});
+  assert.deepEqual(getStagingRuntimeBuildEnvironment(expectedHost, expectedDatabase), {
+    APP_ENV: "staging",
+    STAGING_RUNTIME_EXPECTED_DATABASE_HOST: expectedHost,
+    STAGING_RUNTIME_EXPECTED_DATABASE_NAME: expectedDatabase,
+  });
+});
 
 test("Staging runtime identity requires the pooled expected host and database", () => {
   assert.equal(
