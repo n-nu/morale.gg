@@ -23,7 +23,7 @@ async function runSmokeTest(statusForPath, {
   else delete process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   globalThis.fetch = async (url, options = {}) => {
     const parsedUrl = new URL(url);
-    if (parsedUrl.hostname === "pipelines.actions.githubusercontent.com") {
+    if (parsedUrl.hostname.endsWith(".actions.githubusercontent.com")) {
       assert.equal(parsedUrl.searchParams.get("audience"), "https://github.com/n-nu");
       assert.equal(options.headers.authorization, "Bearer test-only-request-token");
       return new Response(JSON.stringify({ value: "test-only-oidc-token" }), {
@@ -113,6 +113,13 @@ test("smoke checks send the GitHub OIDC token to the database health probe", asy
   });
   assert.equal(error, null);
   assert.equal(observedHeader, "test-only-oidc-token");
+});
+
+test("smoke checks accept GitHub's regional OIDC request host", async () => {
+  const error = await runSmokeTest(passingStatus, {
+    requestUrl: "https://run-actions-2-azure-eastus.actions.githubusercontent.com/oidc",
+  });
+  assert.equal(error, null);
 });
 
 test("smoke checks fail closed without GitHub OIDC credentials", async () => {

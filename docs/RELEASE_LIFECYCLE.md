@@ -266,9 +266,15 @@ Vercel access and outstanding checks:
   `7e5bc30bdabe2c90798951ea0ea271dae65bf6e5`), and the Vercel alias API
   confirmed assignment. Follow-up active smoke run `47042089583` failed before
   requesting an OIDC token or contacting the application: the GitHub runner's
-  OIDC request URL did not pass the script's hard-coded origin check. The
-  smoke failure did not change the restored alias. A safe origin-only
-  diagnostic is being added; no URL path, query, or token will be logged.
+  OIDC request URL did not pass the script's hard-coded origin check. Safe
+  diagnostics in run `47043920874` identified only the hostname
+  `run-actions-2-azure-eastus.actions.githubusercontent.com`; no URL path,
+  query, or token was logged. GitHub's [GitHub-hosted runner communication
+  requirements](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#communication-requirements-for-github-hosted-runners)
+  explicitly allow `*.actions.githubusercontent.com` for OIDC token retrieval.
+  The smoke failure did not change the restored alias. The origin check is
+  being aligned with that documented domain while retaining HTTPS, port, and
+  user-info restrictions; live OIDC verification remains pending.
 
 ## Latest release workflow safeguards
 
@@ -413,7 +419,7 @@ API operations.
 | Application build | `vercel build --yes` using pulled Preview config; the Staging host/database identity and `APP_ENV=staging` are provided as non-secret build metadata. | Same token; build is an ordinary Preview build on Hobby. Sensitive runtime values are not copied into GitHub logs or repository artifacts. | The exact Staging build succeeded in run `47037888080`; ordinary Git Preview build also passed PR #68. |
 | Candidate deployment | `vercel deploy --prebuilt --yes --project ...` with exact commit SHA, `githubCommitRef=morale-candidate`, and a separate Staging release marker; do not use `--prod` or assign the custom alias. | Same token and project context. | Earlier candidates created READY on Hobby, but a deployment marked `githubCommitRef=staging` was automatically assigned the Staging domain without an API alias write. The corrected non-Staging ref has not yet been live-tested. |
 | Deployment status and commit | `GET /v13/deployments/{idOrUrl}?withGitRepoInfo=true&teamId={accountId}`; poll to `readyState: READY`, then require exact project, Preview target, explicit Staging marker, exact SHA, no Staging branch association, and no Staging-domain alias. | Same token; documented Vercel API, explicitly scoped to the verified account for owner-level metadata. | Run `47039867608` confirmed READY/Preview and showed that the live Staging alias pointed to a candidate with a commit mismatch. Run `47041988885` restored the known-good deployment. The corrected candidate metadata still needs a new isolated hosted verification. |
-| OIDC candidate access | GitHub Actions OIDC token with audience `https://github.com/n-nu`, sent as `x-vercel-trusted-oidc-idp-token`. | Trusted Sources are available on all plans; smoke job alone receives `id-token: write`. | Trusted Source rule is configured for this repo/workflow/branch and Preview. Run `47042089583` failed at local request-origin validation before a token request or application access; the accepted runner origin remains to be verified. |
+| OIDC candidate access | GitHub Actions OIDC token with audience `https://github.com/n-nu`, sent as `x-vercel-trusted-oidc-idp-token`. | Trusted Sources are available on all plans; smoke job alone receives `id-token: write`. | Trusted Source rule is configured for this repo/workflow/branch and Preview. Run `47043920874` observed the GitHub-hosted runner's regional `*.actions.githubusercontent.com` endpoint, officially documented for OIDC. The code now accepts that exact GitHub-controlled subdomain family while enforcing HTTPS and rejecting user info/nonstandard ports; live token issuance remains pending. |
 | Candidate smoke/runtime identity | OIDC smoke invokes `/api/health`; the endpoint verifies DB connectivity, the exact pooled Staging host and database, and a non-migrator runtime role, returning only `{status:"ok"}`. | Candidate URL only; no migration secret or Vercel token is exposed to the smoke job. | Runtime/database identity remains unverified live because OIDC request-origin validation stopped run `47042089583` before application access. |
 | Staging alias activation | `POST /v2/deployments/{deploymentId}/aliases` with `{ "alias": "staging.morale.gg" }`; then `GET /v4/aliases/{idOrAlias}?projectId=...`, requiring the alias to point to the exact candidate. | Project-scoped token, project ownership of deployment; no separate alias token permission. Hobby support has not been disproven. | The API successfully restored the alias to the previous verified Staging deployment in run `47041988885`. Activation of a newly verified release candidate remains untested. |
 | Post-activation verification | Re-read alias identity and run the same OIDC smoke test against `https://staging.morale.gg`. | Same project token for API verification; OIDC only for smoke. | The active-domain smoke in run `47042089583` stopped before token issuance or app access because its OIDC request URL failed the origin check. |

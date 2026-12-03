@@ -37,14 +37,14 @@ try {
 }
 if (
   requestUrl.protocol !== "https:"
-  || requestUrl.hostname !== "pipelines.actions.githubusercontent.com"
+  || !requestUrl.hostname.endsWith(".actions.githubusercontent.com")
   || requestUrl.port
   || requestUrl.username
   || requestUrl.password
 ) {
   const endpointProblems = [];
   if (requestUrl.protocol !== "https:") endpointProblems.push(`protocol=${requestUrl.protocol}`);
-  if (requestUrl.hostname !== "pipelines.actions.githubusercontent.com") {
+  if (!requestUrl.hostname.endsWith(".actions.githubusercontent.com")) {
     endpointProblems.push(`host=${requestUrl.hostname || "unknown"}`);
   }
   if (requestUrl.port) endpointProblems.push("nonstandardPort=true");
