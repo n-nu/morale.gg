@@ -282,8 +282,16 @@ Vercel access and outstanding checks:
   requires `STAGING_RUNTIME_EXPECTED_DATABASE_HOST` and
   `STAGING_RUNTIME_EXPECTED_DATABASE_NAME`, but its controlled Vercel build
   step did not receive these values. The workflow build now supplies those
-  non-secret identity markers from the GitHub Staging environment; an isolated
-  candidate smoke test must verify the live result before activation.
+  non-secret identity markers from the GitHub Staging environment.
+- Isolated diagnostics run `47045620060` built and deployed a READY candidate
+  with the exact current commit and confirmed it remained unaliased, but its
+  OIDC-authenticated `/api/health` request also returned HTTP 503. The release
+  and activation jobs were skipped. A read-only `inspect-runtime-logs`
+  operation now queries Vercel runtime error logs for a supplied candidate and
+  emits only counts for the known safe health-check error categories; raw log
+  contents and CLI errors are withheld. Its first hosted use will identify
+  whether the remaining failure is missing runtime identity, a database
+  identity mismatch, or a connection/other runtime error.
 
 ## Latest release workflow safeguards
 
@@ -429,7 +437,7 @@ API operations.
 | Candidate deployment | `vercel deploy --prebuilt --yes --project ...` with exact commit SHA, `githubCommitRef=morale-candidate`, and a separate Staging release marker; do not use `--prod` or assign the custom alias. | Same token and project context. | Earlier candidates created READY on Hobby, but a deployment marked `githubCommitRef=staging` was automatically assigned the Staging domain without an API alias write. The corrected non-Staging ref has not yet been live-tested. |
 | Deployment status and commit | `GET /v13/deployments/{idOrUrl}?withGitRepoInfo=true&teamId={accountId}`; poll to `readyState: READY`, then require exact project, Preview target, explicit Staging marker, exact SHA, no Staging branch association, and no Staging-domain alias. | Same token; documented Vercel API, explicitly scoped to the verified account for owner-level metadata. | Run `47039867608` confirmed READY/Preview and showed that the live Staging alias pointed to a candidate with a commit mismatch. Run `47041988885` restored the known-good deployment. The corrected candidate metadata still needs a new isolated hosted verification. |
 | OIDC candidate access | GitHub Actions OIDC token with audience `https://github.com/n-nu`, sent as `x-vercel-trusted-oidc-idp-token`. | Trusted Sources are available on all plans; smoke job alone receives `id-token: write`. | Trusted Source rule is configured for this repo/workflow/branch and Preview. Run `47044729033` completed the OIDC token request against the regional GitHub runner endpoint and reached the active app. |
-| Candidate smoke/runtime identity | OIDC smoke invokes `/api/health`; the endpoint verifies DB connectivity, the exact pooled Staging host and database, and a non-migrator runtime role, returning only `{status:"ok"}`. | Candidate URL only; no migration secret or Vercel token is exposed to the smoke job. | Run `47044729033` received HTTP 503 from the old active deployment. Code inspection found the controlled build lacked the non-secret expected-host/database markers required by the route; the build now injects them from GitHub Staging variables. Candidate runtime identity remains pending live verification. |
+| Candidate smoke/runtime identity | OIDC smoke invokes `/api/health`; the endpoint verifies DB connectivity, the exact pooled Staging host and database, and a non-migrator runtime role, returning only `{status:"ok"}`. | Candidate URL only; no migration secret or Vercel token is exposed to the smoke job. | Run `47045620060` created a READY, exact-commit, unaliased candidate, but OIDC health returned 503 even after the build added the expected-host/database markers. The new read-only runtime-log summary is required to identify the remaining failure before activation. |
 | Staging alias activation | `POST /v2/deployments/{deploymentId}/aliases` with `{ "alias": "staging.morale.gg" }`; then `GET /v4/aliases/{idOrAlias}?projectId=...`, requiring the alias to point to the exact candidate. | Project-scoped token, project ownership of deployment; no separate alias token permission. Hobby support has not been disproven. | The API successfully restored the alias to the previous verified Staging deployment in run `47041988885`. Activation of a newly verified release candidate remains untested. |
 | Post-activation verification | Re-read alias identity and run the same OIDC smoke test against `https://staging.morale.gg`. | Same project token for API verification; OIDC only for smoke. | The active-domain smoke in run `47042089583` stopped before token issuance or app access because its OIDC request URL failed the origin check. |
 | Application rollback | Verify the target is READY, belongs to the project, and is a Staging-branch Preview; assign it through the deployment-alias API and verify the alias target. | Same project-scoped token; no database reversal. | The guarded restore operation succeeded in run `47041988885` and verified the alias target. This confirms deployment rollback mechanics only; it does not reverse database changes. |

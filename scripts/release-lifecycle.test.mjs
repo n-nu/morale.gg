@@ -359,6 +359,7 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   const projectJobStart = workflow.indexOf("  verify-project-domain:");
   const migrationJobStart = workflow.indexOf("  migrate-and-deploy:");
   const inspectJobStart = workflow.indexOf("  inspect-candidate:");
+  const runtimeLogsJobStart = workflow.indexOf("  inspect-runtime-logs:");
   const restoreJobStart = workflow.indexOf("  restore-alias:");
   const smokeJobStart = workflow.indexOf("  smoke-candidate:");
   const activateJobStart = workflow.indexOf("  activate:");
@@ -366,7 +367,8 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   const rollbackStart = workflow.indexOf("  rollback-alias:");
   const projectJob = workflow.slice(projectJobStart, migrationJobStart);
   const migrationJob = workflow.slice(migrationJobStart, inspectJobStart);
-  const inspectJob = workflow.slice(inspectJobStart, restoreJobStart);
+  const inspectJob = workflow.slice(inspectJobStart, runtimeLogsJobStart);
+  const runtimeLogsJob = workflow.slice(runtimeLogsJobStart, restoreJobStart);
   const restoreJob = workflow.slice(restoreJobStart, smokeJobStart);
   const smokeJob = workflow.slice(smokeJobStart, activateJobStart);
   const activateJob = workflow.slice(activateJobStart, activeSmokeStart);
@@ -386,6 +388,7 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   const activation = activateJob.indexOf("node scripts/vercel-release-checks.mjs activate-alias");
 
   assert.ok(projectJobStart >= 0 && projectJobStart < migrationJobStart);
+  assert.ok(inspectJobStart < runtimeLogsJobStart && runtimeLogsJobStart < restoreJobStart);
   assert.match(migrationJob, /needs: verify-project-domain/);
   assert.match(projectJob, /verify-project-domain/);
   assert.match(projectJob, /node scripts\/verify-release-commit\.mjs staging "\$GITHUB_SHA"/);
@@ -396,7 +399,9 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.ok(migrationPreflight >= 0 && migrationPreflight < migrationDeploy);
   assert.ok(migrationDeploy < migrationStatus);
   assert.ok(workflow.includes("--git-branch=staging"));
-  assert.equal((workflow.match(/npx vercel@68\.2\.0/g) || []).length, 3);
+  const vercelCliInvocations = workflow.match(/npx vercel[^\s]*/g) || [];
+  assert.ok(vercelCliInvocations.length > 0);
+  assert.ok(vercelCliInvocations.every((command) => command === "npx vercel@68.2.0"));
   assert.doesNotMatch(workflow, /npx vercel@latest/);
   assert.equal((workflow.match(/--scope\b/g) || []).length, 0);
   assert.match(workflow, /pull --yes --environment=preview --git-branch=staging/);
@@ -418,6 +423,7 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.match(workflow, /STAGING_RELEASE_ENABLED/);
   assert.match(workflow, /operation:[\s\S]*- diagnostics/);
   assert.match(workflow, /operation:[\s\S]*- inspect-candidate/);
+  assert.match(workflow, /operation:[\s\S]*- inspect-runtime-logs/);
   assert.match(workflow, /operation:[\s\S]*- restore-alias/);
   assert.match(workflow, /operation:[\s\S]*- verify-active/);
   assert.match(workflow, /operation:[\s\S]*- release/);
@@ -425,6 +431,11 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.match(inspectJob, /node scripts\/vercel-release-checks\.mjs inspect-candidate/);
   assert.match(inspectJob, /VERCEL_ACCOUNT_ID: \$\{\{ needs\.verify-project-domain\.outputs\.account_id \}\}/);
   assert.doesNotMatch(inspectJob, /STAGING_DATABASE_URL|prisma migrate|activate-alias|deploy --prebuilt|id-token:\s*write/);
+  assert.match(runtimeLogsJob, /node scripts\/vercel-release-checks\.mjs inspect-candidate/);
+  assert.match(runtimeLogsJob, /npx vercel@68\.2\.0 logs runtime/);
+  assert.match(runtimeLogsJob, /--deployment "\$CANDIDATE_URL"/);
+  assert.match(runtimeLogsJob, /node scripts\/summarize-vercel-runtime-logs\.mjs/);
+  assert.doesNotMatch(runtimeLogsJob, /STAGING_DATABASE_URL|PRODUCTION_DATABASE_URL|prisma migrate|deploy --prebuilt|id-token:\s*write/);
   assert.match(restoreJob, /node scripts\/vercel-release-checks\.mjs restore-alias/);
   assert.match(restoreJob, /needs\.verify-project-domain\.outputs\.account_id/);
   assert.doesNotMatch(restoreJob, /STAGING_DATABASE_URL|prisma migrate|deploy --prebuilt|id-token:\s*write/);
