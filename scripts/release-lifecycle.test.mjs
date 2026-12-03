@@ -242,7 +242,7 @@ test("production authorization fails closed and stale commits are rejected", () 
 test("preview workflows cannot declare hosted migration credentials", async () => {
   const { readFileSync } = await import("node:fs");
   const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-  assert.doesNotMatch(ci, /STAGING_DATABASE_URL|PRODUCTION_DATABASE_URL/);
+  assert.doesNotMatch(ci, /STAGING_DATABASE_URL|PRODUCTION_DATABASE_URL|VERCEL_TOKEN|VERCEL_AUTOMATION_BYPASS_SECRET/);
   assert.match(ci, /127\.0\.0\.1:5432\/morale_gg_ci/);
 });
 
@@ -259,13 +259,19 @@ test("Vercel ignored-build logic reserves Staging and Main", async () => {
 test("staging smoke and commit verification precede alias activation", async () => {
   const { readFileSync } = await import("node:fs");
   const workflow = readFileSync(".github/workflows/staging-release.yml", "utf8");
+  const jobEnvironment = workflow.split("    steps:")[0];
   const smoke = workflow.indexOf("Smoke test the unaliased Staging deployment");
   const commitCheck = workflow.indexOf('node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"');
   const activation = workflow.indexOf("npx vercel@latest alias set");
 
+  assert.doesNotMatch(jobEnvironment, /DATABASE_URL:|VERCEL_TOKEN:|VERCEL_AUTOMATION_BYPASS_SECRET:/);
   assert.ok(workflow.includes("--git-branch=staging"));
   assert.ok(smoke >= 0 && smoke < commitCheck);
   assert.ok(commitCheck < activation);
+  assert.doesNotMatch(workflow, /--token=/);
+  const deploymentSteps = workflow.slice(workflow.indexOf("name: Build exact release commit"));
+  assert.doesNotMatch(deploymentSteps, /STAGING_DATABASE_URL|DATABASE_URL:/);
+  assert.equal((workflow.match(/VERCEL_AUTOMATION_BYPASS_SECRET/g) ?? []).length, 2);
 });
 
 test("production release SHA is passed to shell steps through the environment", async () => {

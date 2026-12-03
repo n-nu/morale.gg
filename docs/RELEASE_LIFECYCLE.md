@@ -83,7 +83,7 @@ Neon:
 4. Protect Staging and Production branches and retain an approved recovery plan.
 5. Preserve 6-hour or longer restore-history policy appropriate to incident needs.
 
-## Staging activation status — 2026-12-02
+## Staging activation status — 2026-12-03
 
 Read-only hosted verification found:
 
@@ -116,10 +116,12 @@ Configured infrastructure:
 
 - GitHub environment `staging` exists.
 - All eight non-secret Staging variables are configured.
-- The Staging environment has zero secrets and no required reviewers. Its
-  deployment branch policy now permits only `staging`. The active Staging
-  ruleset requires `CI / Quality`, `CI / Test`, and `CI / Build`, and prevents
-  deletion and non-fast-forward updates; it requires zero approving reviews.
+- The Staging environment has `STAGING_DATABASE_URL` and `VERCEL_TOKEN`
+  configured; values were not read. It has no required reviewers. Its
+  deployment branch policy permits only `staging`, and administrators cannot
+  bypass it. The active Staging ruleset requires `CI / Quality`, `CI / Test`,
+  and `CI / Build`, and prevents deletion and non-fast-forward updates; it
+  requires zero approving reviews.
 - GitHub Actions workflow permissions default to read-only, and the release
   workflow declares `contents: read`.
 - No GitHub `production` environment exists. The repository variable
@@ -140,7 +142,8 @@ Configured infrastructure:
   registry table; registry-dependent routes are not schema-ready until the
   pending migration runs.
 - The excessive Staging role `morale_staging_migrator` was revoked. Its
-  replacement now has LOGIN but no password is set. It is not a member of
+  replacement now has LOGIN and a password is set; neither its password nor
+  connection URL was read. It is not a member of
   `neon_superuser`, has no role/database creation, replication, or RLS-bypass
   attributes, and has no default table grants. Its permissions are limited to
   migration history reads/inserts/updates; reads of the moderation backfill
@@ -160,24 +163,25 @@ Configured infrastructure:
 
 Missing before activation:
 
-- GitHub secrets `STAGING_DATABASE_URL` and `VERCEL_TOKEN`. The role has no
-  password yet; the owner must set it through a secure Neon UI/interactive
-  password prompt and add the direct, non-pooled connection as the Staging
-  secret without sharing the value.
-- A Vercel token limited to the Morale.gg project, added as the Staging
-  environment secret without sharing the value.
+- The Vercel token's project scope and the Staging database URL's endpoint,
+  username, and direct/non-pooled form have not been independently validated.
 - Verify the hidden Vercel Preview database URLs map generic Preview to the
   Preview Neon branch and the `staging` override to the Staging Neon branch,
   using a separate pooled runtime credential. Do not expose either URL.
 - Confirm protected candidate smoke access; the Vercel deployment-protection
-  configuration and any required bypass credential have not been verified.
+  configuration has not been verified. If enabled, configure a safe GitHub
+  Actions access path; do not make deployments public. The workflow now
+  supports `VERCEL_AUTOMATION_BYPASS_SECRET` as a request header, but that
+  Vercel secret bypasses protection project-wide. Keep it only in the
+  restricted Staging environment if the owner chooses that option, or use a
+  Vercel Trusted Source instead.
 - The two approved migration checksums and data assumptions must still match
   at release time.
 - Create a temporary pre-migration recovery branch immediately before the
   approved migration. No recovery branch has been created.
-- Verify the Vercel CLI token and explicit workflow deployment/alias path
-  against the active project. No local Vercel CLI authentication is available,
-  and the token is not configured, so that path has not yet been exercised.
+- Verify the explicit workflow deployment/alias path against the active
+  project. No local Vercel CLI authentication is available, so the configured
+  token and deployment path have not yet been exercised.
 
 ## Latest release workflow safeguards
 
@@ -272,10 +276,12 @@ has not activated this workflow.
 
 The candidate smoke test requires public routes to return HTTP 200 and
 rejects unexpected responses on protected paths. If Vercel deployment
-protection blocks the unaliased deployment, configure a narrowly scoped
-preview-deployment bypass for the GitHub workflow without weakening general
-deployment protection. Keep that bypass credential in the Staging GitHub
-environment only; the workflow path has not yet been live-tested.
+protection blocks the unaliased deployment, the workflow can send the
+`x-vercel-protection-bypass` header using
+`VERCEL_AUTOMATION_BYPASS_SECRET`. Vercel documents this automation bypass as
+project-wide, so its secret is not configured. Prefer an OIDC Trusted Source
+if available; otherwise keep the bypass secret only in the GitHub Staging
+environment. The protection setting and live smoke path remain unverified.
 
 ## Recovery procedure
 
@@ -304,9 +310,9 @@ Immediately before the approved Staging release:
 
 ## Activation sequence
 
-1. **Owner:** Set the migration-role password interactively in Neon and add
-   `STAGING_DATABASE_URL` and a project-scoped `VERCEL_TOKEN` to the GitHub
-   `staging` environment. Do not send either value in chat.
+1. **Completed:** Owner set the migration-role password and configured
+   `STAGING_DATABASE_URL` and `VERCEL_TOKEN` in the GitHub `staging`
+   environment. Values remain unread and undisclosed.
 2. **Owner:** Verify Preview and Staging runtime `DATABASE_URL` targets and
    roles in Vercel; confirm neither uses the migration credential. Confirm
    the unaliased candidate can be smoke-tested without weakening deployment

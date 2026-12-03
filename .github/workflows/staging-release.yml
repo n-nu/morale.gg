@@ -19,13 +19,11 @@ jobs:
     timeout-minutes: 45
     environment: staging
     env:
-      DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       RELEASE_DATABASE_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
       RELEASE_DATABASE_ENDPOINT_ID: ${{ vars.STAGING_NEON_ENDPOINT_ID }}
       RELEASE_DATABASE_BRANCH_ID: ${{ vars.STAGING_NEON_BRANCH_ID }}
       RELEASE_DATABASE_NAME: ${{ vars.STAGING_NEON_DATABASE_NAME }}
       RELEASE_DATABASE_HOST: ${{ vars.STAGING_NEON_DATABASE_HOST }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
@@ -40,31 +38,54 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run db:validate
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - run: npm run db:generate
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Preflight migration target
         run: node scripts/release-lifecycle.mjs preflight staging
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Inspect Prisma migration status
         run: npx prisma migrate status
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Deploy pending migrations
         run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Verify migration status
         run: npx prisma migrate status
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Verify released schema
         run: node scripts/release-lifecycle.mjs verify staging
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Pull Vercel staging configuration
-        run: npx vercel@latest pull --yes --environment=preview --git-branch=staging --token="$VERCEL_TOKEN"
+        run: npx vercel@latest pull --yes --environment=preview --git-branch=staging
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Build exact release commit
-        run: npx vercel@latest build --yes --token="$VERCEL_TOKEN"
+        run: npx vercel@latest build --yes
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Deploy exact release commit without alias
         run: |
           DEPLOYMENT_URL=$(npx vercel@latest deploy --prebuilt --yes \
             --meta githubCommitRef=staging \
-            --meta githubCommitSha="$GITHUB_SHA" \
-            --token="$VERCEL_TOKEN")
+            --meta githubCommitSha="$GITHUB_SHA")
           echo "VERCEL_DEPLOYMENT_URL=$DEPLOYMENT_URL" >> "$GITHUB_ENV"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Smoke test the unaliased Staging deployment
         run: node scripts/release-smoke.mjs "https://$VERCEL_DEPLOYMENT_URL"
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       - name: Activate exact release commit
         run: |
           node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
-          npx vercel@latest alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN" --token="$VERCEL_TOKEN"
+          npx vercel@latest alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

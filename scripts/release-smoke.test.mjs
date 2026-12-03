@@ -33,3 +33,26 @@ test("smoke checks accept expected protected-route denials", async (t) => {
   const error = await runSmokeTest(t, (path) => ["/admin", "/staging-admin", "/dev"].includes(path) ? 403 : 200);
   assert.equal(error, null);
 });
+
+test("smoke checks send the optional Vercel protection bypass header", async () => {
+  const previousArgv = process.argv;
+  const previousFetch = globalThis.fetch;
+  const previousSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  let observedHeader;
+  process.argv = [process.execPath, "scripts/release-smoke.mjs", "https://example.test"];
+  process.env.VERCEL_AUTOMATION_BYPASS_SECRET = "test-only-bypass-value";
+  globalThis.fetch = async (url, options) => {
+    observedHeader = options.headers["x-vercel-protection-bypass"];
+    const path = new URL(url).pathname;
+    return new Response(null, { status: ["/admin", "/staging-admin", "/dev"].includes(path) ? 403 : 200 });
+  };
+  try {
+    await import(`./release-smoke.mjs?test=${Date.now()}-${Math.random()}`);
+  } finally {
+    process.argv = previousArgv;
+    globalThis.fetch = previousFetch;
+    if (previousSecret === undefined) delete process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+    else process.env.VERCEL_AUTOMATION_BYPASS_SECRET = previousSecret;
+  }
+  assert.equal(observedHeader, "test-only-bypass-value");
+});
