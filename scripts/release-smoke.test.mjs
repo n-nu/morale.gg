@@ -120,6 +120,15 @@ test("smoke checks fail closed without GitHub OIDC credentials", async () => {
   assert.match(error.message, /GitHub Actions OIDC credentials are unavailable/);
 });
 
+test("smoke checks report only the OIDC endpoint origin when it is unexpected", async () => {
+  const error = await runSmokeTest(passingStatus, {
+    requestUrl: "https://unexpected.example/secret-path?token=private",
+  });
+  assert.match(error.message, /protocol https:, host unexpected\.example/);
+  assert.equal(error.message.includes("secret-path"), false);
+  assert.equal(error.message.includes("private"), false);
+});
+
 test("smoke checks fail closed when GitHub OIDC token issuance fails", async () => {
   const error = await runSmokeTest(passingStatus, { oidcStatus: 401 });
   assert.match(error.message, /GitHub Actions OIDC token request failed: HTTP 401/);
