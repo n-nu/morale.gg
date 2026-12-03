@@ -56,8 +56,9 @@ not authorize a merge, hosted migration, or deployment.
   `GameVersion.updatedAt` must still have its `CURRENT_TIMESTAMP` default.
   Any query failure or consequential drift blocks migration execution.
 - The public health endpoint returns only a status. It verifies database
-  connectivity and database-name agreement without returning host, role,
-  database, or credential details.
+  connectivity and database identity without returning host, role, database,
+  or credential details. Runtime logs record only a non-sensitive failure
+  category, never connection values.
 
 ## PostgreSQL major-version verification
 

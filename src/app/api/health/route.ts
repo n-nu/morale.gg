@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
-import { matchesStagingRuntimeDatabase } from "@/lib/staging-runtime-identity";
+import { getStagingRuntimeDatabaseIdentityFailure } from "@/lib/staging-runtime-identity";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -17,13 +17,14 @@ export async function GET() {
     }
 
     const rows = await prisma.$queryRaw<{ database_name: string }[]>`SELECT current_database() AS database_name`;
-    if (!matchesStagingRuntimeDatabase({
+    const identityFailure = getStagingRuntimeDatabaseIdentityFailure({
       databaseUrl,
       expectedHost,
       expectedDatabase,
       currentDatabase: rows[0]?.database_name,
-    })) {
-      console.error("Staging database health check failed: database identity does not match");
+    });
+    if (identityFailure) {
+      console.error(`Staging database health check failed: ${identityFailure}`);
       return NextResponse.json({ status: "unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
 
