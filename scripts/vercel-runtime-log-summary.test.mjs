@@ -2,9 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  classifyVercelCliFailure,
+  formatVercelCliFailure,
   formatVercelRuntimeLogSummary,
   summarizeVercelRuntimeLogs,
 } from "./vercel-runtime-log-summary.mjs";
+
+test("Vercel CLI failure categories are safe and do not echo raw errors", () => {
+  const privateError = "Team-owned projects only: private-token-value";
+  assert.equal(classifyVercelCliFailure(privateError), "personal_account_or_plan_restriction");
+  assert.equal(formatVercelCliFailure(privateError), "Vercel CLI failure category: personal_account_or_plan_restriction");
+  assert.equal(formatVercelCliFailure(privateError).includes("private-token-value"), false);
+  assert.equal(classifyVercelCliFailure("request failed with 403"), "authentication_or_authorization");
+  assert.equal(classifyVercelCliFailure("deployment not found"), "deployment_not_found");
+  assert.equal(classifyVercelCliFailure("unknown option: --bad"), "invalid_command_or_options");
+  assert.equal(classifyVercelCliFailure("unexpected response"), "unclassified_cli_failure");
+});
 
 test("runtime log summary classifies health failures and withholds raw messages", () => {
   const jsonLines = [

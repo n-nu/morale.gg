@@ -269,6 +269,7 @@ jobs:
           command_status=$?
           set -e
           if [[ "$command_status" -ne 0 ]]; then
+            node scripts/classify-vercel-cli-error.mjs "$cli_error"
             echo "Vercel runtime log query failed (exit code $command_status); raw CLI output withheld."
             exit "$command_status"
           fi
