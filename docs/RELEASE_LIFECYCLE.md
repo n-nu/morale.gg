@@ -217,6 +217,10 @@ validated deployment hostname between jobs. Only the smoke job receives
 candidate. Activation waits for that job, checks the protected Staging tip
 immediately before aliasing, and cannot access the migration URL. The migration
 URL is available only to migration/preflight steps and is not passed to Vercel.
+The custom release preflight determines pending migrations and verifies their
+checksums and live Staging assumptions before `prisma migrate deploy`. Prisma
+CLI migration status is checked after deployment, because its pre-deployment
+status command exits nonzero when approved migrations are still pending.
 
 The Production release SHA is passed to shell steps through an environment
 variable rather than interpolated into shell source. Production remains
