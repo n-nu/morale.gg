@@ -355,16 +355,19 @@ test("Vercel ignored-build logic reserves Staging and Main", async () => {
 test("Staging diagnostics and release verify Vercel before migration and activate only a smoked candidate", async () => {
   const { readFileSync } = await import("node:fs");
   const workflow = readFileSync(".github/workflows/staging-release.yml", "utf8");
+  const vercelChecks = readFileSync("scripts/vercel-release-checks.mjs", "utf8");
   const projectJobStart = workflow.indexOf("  verify-project-domain:");
   const migrationJobStart = workflow.indexOf("  migrate-and-deploy:");
   const inspectJobStart = workflow.indexOf("  inspect-candidate:");
+  const restoreJobStart = workflow.indexOf("  restore-alias:");
   const smokeJobStart = workflow.indexOf("  smoke-candidate:");
   const activateJobStart = workflow.indexOf("  activate:");
   const activeSmokeStart = workflow.indexOf("  smoke-active:");
   const rollbackStart = workflow.indexOf("  rollback-alias:");
   const projectJob = workflow.slice(projectJobStart, migrationJobStart);
   const migrationJob = workflow.slice(migrationJobStart, inspectJobStart);
-  const inspectJob = workflow.slice(inspectJobStart, smokeJobStart);
+  const inspectJob = workflow.slice(inspectJobStart, restoreJobStart);
+  const restoreJob = workflow.slice(restoreJobStart, smokeJobStart);
   const smokeJob = workflow.slice(smokeJobStart, activateJobStart);
   const activateJob = workflow.slice(activateJobStart, activeSmokeStart);
   const activeSmokeJob = workflow.slice(activeSmokeStart, rollbackStart);
@@ -398,6 +401,10 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.match(workflow, /pull --yes --environment=preview --git-branch=staging/);
   assert.match(workflow.slice(vercelPull, projectLink), /VERCEL_ORG_ID: \$\{\{ needs\.verify-project-domain\.outputs\.account_id \}\}/);
   assert.match(migrationJob, /node scripts\/vercel-release-checks\.mjs verify-project-link/);
+  assert.match(
+    migrationJob,
+    /PREVIOUS_DEPLOYMENT_ID: \$\{\{ needs\.verify-project-domain\.outputs\.previous_deployment_id \}\}/,
+  );
   assert.match(migrationJob, /node scripts\/verify-vercel-runtime-env\.mjs \.vercel\/\.env\.preview\.local/);
   assert.match(migrationJob, /name: Verify runtime target and migration credential separation[\s\S]*VERCEL_TOKEN: \$\{\{ secrets\.VERCEL_TOKEN \}\}/);
   assert.ok(vercelPull >= 0 && vercelPull < projectLink && projectLink < runtimeCheck && runtimeCheck < vercelBuild);
@@ -405,11 +412,16 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.match(workflow, /STAGING_RELEASE_ENABLED/);
   assert.match(workflow, /operation:[\s\S]*- diagnostics/);
   assert.match(workflow, /operation:[\s\S]*- inspect-candidate/);
+  assert.match(workflow, /operation:[\s\S]*- restore-alias/);
+  assert.match(workflow, /operation:[\s\S]*- verify-active/);
   assert.match(workflow, /operation:[\s\S]*- release/);
   assert.match(inspectJob, /name: Inspect existing Vercel candidate \(read-only\)/);
   assert.match(inspectJob, /node scripts\/vercel-release-checks\.mjs inspect-candidate/);
   assert.match(inspectJob, /VERCEL_ACCOUNT_ID: \$\{\{ needs\.verify-project-domain\.outputs\.account_id \}\}/);
   assert.doesNotMatch(inspectJob, /STAGING_DATABASE_URL|prisma migrate|activate-alias|deploy --prebuilt|id-token:\s*write/);
+  assert.match(restoreJob, /node scripts\/vercel-release-checks\.mjs restore-alias/);
+  assert.match(restoreJob, /needs\.verify-project-domain\.outputs\.account_id/);
+  assert.doesNotMatch(restoreJob, /STAGING_DATABASE_URL|prisma migrate|deploy --prebuilt|id-token:\s*write/);
   assert.match(migrationJob, /inputs\.operation == 'release'/);
   assert.match(activateJob, /node scripts\/vercel-release-checks\.mjs verify-deployment/);
   assert.match(activateJob, /node scripts\/vercel-release-checks\.mjs activate-alias/);
@@ -418,7 +430,11 @@ test("Staging diagnostics and release verify Vercel before migration and activat
   assert.doesNotMatch(smokeJob, /VERCEL_ALIAS_TOKEN/);
   assert.match(workflow, /--project "\$VERCEL_PROJECT_ID"/);
   assert.match(workflow, /--meta githubDeployment=1/);
-  assert.match(workflow, /--meta githubCommitRef=staging/);
+  assert.match(workflow, /--meta githubCommitRef=morale-candidate/);
+  assert.match(workflow, /--meta moraleReleaseEnvironment=staging/);
+  assert.doesNotMatch(workflow, /--meta githubCommitRef=staging/);
+  assert.match(vercelChecks, /currentAlias\?\.deploymentId !== deployment\.id/);
+  assert.match(vercelChecks, /await restoreAlias\(previousDeploymentId, domain\)/);
   assert.match(workflow, /--meta githubCommitSha="\$GITHUB_SHA"/);
   assert.match(migrationJob, /node scripts\/vercel-release-checks\.mjs normalize-deployment-url "\$DEPLOYMENT_URL"/);
   assert.match(smokeJob, /id-token:\s*write/);

@@ -13,9 +13,15 @@ on:
         options:
           - diagnostics
           - inspect-candidate
+          - restore-alias
+          - verify-active
           - release
       candidate_url:
         description: Existing Vercel Preview hostname for read-only inspection
+        required: false
+        type: string
+      restore_deployment_id:
+        description: Verified READY Staging deployment ID to restore the Staging alias to
         required: false
         type: string
 
@@ -37,6 +43,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           OPERATION: ${{ inputs.operation }}
           CANDIDATE_URL: ${{ inputs.candidate_url }}
+          RESTORE_DEPLOYMENT_ID: ${{ inputs.restore_deployment_id }}
           REF: ${{ github.ref }}
           STAGING_RELEASE_ENABLED: ${{ vars.STAGING_RELEASE_ENABLED }}
         run: |
@@ -52,12 +59,16 @@ jobs:
             echo "Read-only candidate inspection requires candidate_url."
             exit 1
           fi
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$OPERATION" == "restore-alias" && ! "$RESTORE_DEPLOYMENT_ID" =~ ^dpl_[A-Za-z0-9]+$ ]]; then
+            echo "Alias restoration requires a Vercel deployment ID."
+            exit 1
+          fi
           echo "Staging operation request is valid."
 
   verify-project-domain:
     name: Verify Staging Vercel project and domain
     needs: validate-request
-    if: ${{ (github.event_name == 'push' && vars.STAGING_RELEASE_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'diagnostics' || inputs.operation == 'inspect-candidate')) || (github.event_name == 'workflow_dispatch' && inputs.operation == 'release' && vars.STAGING_RELEASE_ENABLED == 'true') }}
+    if: ${{ (github.event_name == 'push' && vars.STAGING_RELEASE_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'diagnostics' || inputs.operation == 'inspect-candidate' || inputs.operation == 'restore-alias' || inputs.operation == 'verify-active')) || (github.event_name == 'workflow_dispatch' && inputs.operation == 'release' && vars.STAGING_RELEASE_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: staging
@@ -103,6 +114,7 @@ jobs:
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       VERCEL_ACCOUNT_ID: ${{ needs.verify-project-domain.outputs.account_id }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      PREVIOUS_DEPLOYMENT_ID: ${{ needs.verify-project-domain.outputs.previous_deployment_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -167,7 +179,8 @@ jobs:
           DEPLOYMENT_URL=$(npx vercel@68.2.0 deploy --prebuilt --yes \
             --project "$VERCEL_PROJECT_ID" \
             --meta githubDeployment=1 \
-            --meta githubCommitRef=staging \
+            --meta githubCommitRef=morale-candidate \
+            --meta moraleReleaseEnvironment=staging \
             --meta githubCommitSha="$GITHUB_SHA")
           DEPLOYMENT_URL=$(node scripts/vercel-release-checks.mjs normalize-deployment-url "$DEPLOYMENT_URL")
           echo "deployment_url=$DEPLOYMENT_URL" >> "$GITHUB_OUTPUT"
@@ -201,6 +214,30 @@ jobs:
           node-version: "24"
       - name: Read candidate and Staging alias metadata
         run: node scripts/vercel-release-checks.mjs inspect-candidate "$CANDIDATE_URL" "$GITHUB_SHA"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+  restore-alias:
+    name: Restore a verified Staging deployment alias
+    needs: verify-project-domain
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'restore-alias' && needs.verify-project-domain.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    env:
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_ACCOUNT_ID: ${{ needs.verify-project-domain.outputs.account_id }}
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      RESTORE_DEPLOYMENT_ID: ${{ inputs.restore_deployment_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify and restore the selected Staging deployment
+        run: node scripts/vercel-release-checks.mjs restore-alias "$RESTORE_DEPLOYMENT_ID" "$STAGING_DOMAIN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
@@ -240,6 +277,7 @@ jobs:
       old_deployment_id: ${{ steps.activate-alias.outputs.old_deployment_id }}
     env:
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_ACCOUNT_ID: ${{ needs.verify-project-domain.outputs.account_id }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
       VERCEL_DEPLOYMENT_ID: ${{ needs.migrate-and-deploy.outputs.deployment_id }}
       VERCEL_DEPLOYMENT_URL: ${{ needs.migrate-and-deploy.outputs.deployment_url }}
@@ -264,8 +302,9 @@ jobs:
   smoke-active:
     name: Verify activated Staging domain
     needs:
+      - verify-project-domain
       - activate
-    if: ${{ needs.activate.result == 'success' }}
+    if: ${{ always() && (needs.activate.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'verify-active' && needs.verify-project-domain.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: staging
@@ -285,6 +324,7 @@ jobs:
   rollback-alias:
     name: Restore previous Staging deployment after failed activation checks
     needs:
+      - verify-project-domain
       - activate
       - smoke-active
     if: ${{ always() && needs.activate.outputs.old_deployment_id != '' && (needs.activate.result == 'failure' || needs.smoke-active.result == 'failure') }}
@@ -293,6 +333,7 @@ jobs:
     environment: staging
     env:
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_ACCOUNT_ID: ${{ needs.verify-project-domain.outputs.account_id }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
       PREVIOUS_DEPLOYMENT_ID: ${{ needs.activate.outputs.old_deployment_id }}
     steps:

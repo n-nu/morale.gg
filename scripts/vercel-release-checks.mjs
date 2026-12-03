@@ -15,9 +15,13 @@ function appendOutput(name, value) {
   }
 }
 
-async function request(path, { method = "GET", body } = {}) {
+async function request(path, { method = "GET", body, accountId = process.env.VERCEL_ACCOUNT_ID } = {}) {
   const token = requireValue(process.env.VERCEL_TOKEN, "VERCEL_TOKEN");
-  const response = await fetch(new URL(path, API_ORIGIN), {
+  const url = new URL(path, API_ORIGIN);
+  if (accountId && !url.searchParams.has("teamId")) {
+    url.searchParams.set("teamId", accountId);
+  }
+  const response = await fetch(url, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -208,6 +212,15 @@ export function createVercelDeploymentApiUrl(deploymentUrl, accountId) {
   return url.toString();
 }
 
+export function createVercelDeploymentListApiUrl(projectId, accountId) {
+  const url = new URL("/v7/deployments", API_ORIGIN);
+  url.searchParams.set("projectId", projectId);
+  url.searchParams.set("teamId", accountId);
+  url.searchParams.set("branch", "staging");
+  url.searchParams.set("limit", "10");
+  return url.toString();
+}
+
 function deploymentMetadata(deployment) {
   if (deployment?.meta && typeof deployment.meta === "object") return deployment.meta;
   if (typeof deployment?.meta === "string") {
@@ -245,8 +258,14 @@ export function verifyVercelDeployment(deployment, {
   if (deploymentCommit(deployment)?.toLowerCase() !== expectedCommit.toLowerCase()) {
     throw new Error("Candidate deployment commit does not match the requested release commit");
   }
-  if (deploymentBranch(deployment) !== "staging") {
-    throw new Error("Candidate deployment is not associated with the Staging branch");
+  if (deploymentMetadata(deployment)?.moraleReleaseEnvironment !== "staging") {
+    throw new Error("Candidate deployment is not marked for the Staging release environment");
+  }
+  if (
+    deploymentMetadata(deployment)?.githubCommitRef === "staging"
+    || deployment?.gitSource?.ref === "staging"
+  ) {
+    throw new Error("Candidate deployment is associated with the auto-aliased Staging branch");
   }
   if (!Array.isArray(deployment.alias)) {
     throw new Error("Candidate deployment aliases metadata is missing");
@@ -260,6 +279,23 @@ export function verifyVercelDeployment(deployment, {
   return { deploymentId: deployment.id, deploymentUrl: deployment.url };
 }
 
+export function verifyVercelRestoreTarget(deployment, {
+  expectedProjectId,
+  expectedDeploymentId,
+}) {
+  if (
+    !deployment
+    || deployment.id !== expectedDeploymentId
+    || deployment.projectId !== expectedProjectId
+    || deployment.readyState !== "READY"
+    || deployment.target === "production"
+    || deploymentBranch(deployment) !== "staging"
+  ) {
+    throw new Error("Restore target is not a READY Staging deployment in the configured Vercel project");
+  }
+  return deployment.id;
+}
+
 async function inspectProjectDomain() {
   const projectId = requireValue(process.env.VERCEL_PROJECT_ID, "VERCEL_PROJECT_ID");
   const domain = requireValue(process.env.STAGING_DOMAIN, "STAGING_DOMAIN");
@@ -268,10 +304,11 @@ async function inspectProjectDomain() {
 
   const domainInfo = await request(
     `/v9/projects/${encodeURIComponent(projectId)}/domains/${encodeURIComponent(domain)}`,
+    { accountId: projectIdentity.accountId },
   );
   verifyVercelProjectDomain(domainInfo, projectId, domain);
 
-  const currentAlias = await getAlias(domain, projectId);
+  const currentAlias = await getAlias(domain, projectId, projectIdentity.accountId);
   const previousDeploymentId = currentAlias
     ? verifyVercelAlias(currentAlias, projectId, domain)
     : "";
@@ -304,14 +341,22 @@ async function verifyDeployment(url, expectedCommit) {
   while (Date.now() < deadline) {
     const deployment = await request(createVercelDeploymentApiUrl(deploymentUrl, process.env.VERCEL_ACCOUNT_ID));
     if (["ERROR", "CANCELED", "BLOCKED"].includes(deployment.readyState)) {
-      throw new Error(`Vercel candidate deployment ended in ${deployment.readyState}`);
+      const failure = `Vercel candidate deployment ended in ${deployment.readyState}`;
+      await restoreUnexpectedStagingAlias(deployment, projectId, domain, failure);
+      throw new Error(failure);
     }
     if (deployment.readyState === "READY") {
-      const verified = verifyVercelDeployment(deployment, {
-        expectedProjectId: projectId,
-        expectedCommit,
-        stagingDomain: domain,
-      });
+      let verified;
+      try {
+        verified = verifyVercelDeployment(deployment, {
+          expectedProjectId: projectId,
+          expectedCommit,
+          stagingDomain: domain,
+        });
+      } catch (error) {
+        await restoreUnexpectedStagingAlias(deployment, projectId, domain, error.message);
+        throw error;
+      }
       appendOutput("deployment_id", verified.deploymentId);
       appendOutput("deployment_url", verified.deploymentUrl);
       console.log("Vercel candidate is READY, unaliased, and matches the exact Staging commit.");
@@ -319,17 +364,57 @@ async function verifyDeployment(url, expectedCommit) {
     }
     await delay(5_000);
   }
-  throw new Error("Timed out waiting for the Vercel candidate to become READY");
+  const deployment = await request(createVercelDeploymentApiUrl(deploymentUrl, process.env.VERCEL_ACCOUNT_ID));
+  const failure = "Timed out waiting for the Vercel candidate to become READY";
+  await restoreUnexpectedStagingAlias(deployment, projectId, domain, failure);
+  throw new Error(failure);
+}
+
+async function restoreUnexpectedStagingAlias(deployment, projectId, domain, reason) {
+  const currentAlias = await getAlias(domain, projectId);
+  if (currentAlias?.deploymentId !== deployment.id) return;
+  const previousDeploymentId = requireValue(
+    process.env.PREVIOUS_DEPLOYMENT_ID,
+    "PREVIOUS_DEPLOYMENT_ID",
+  );
+  if (previousDeploymentId === deployment.id) {
+    throw new Error(
+      `${reason}; Vercel auto-assigned this candidate and no distinct prior deployment is available`,
+    );
+  }
+  await restoreAlias(previousDeploymentId, domain);
+  throw new Error(`${reason}; Vercel auto-assigned the Staging alias and the prior deployment was restored`);
 }
 
 async function inspectCandidate(url, expectedCommit) {
   const projectId = requireValue(process.env.VERCEL_PROJECT_ID, "VERCEL_PROJECT_ID");
+  const accountId = requireValue(process.env.VERCEL_ACCOUNT_ID, "VERCEL_ACCOUNT_ID");
   const domain = requireValue(process.env.STAGING_DOMAIN, "STAGING_DOMAIN");
   const hostname = normalizeVercelDeploymentHostname(url);
-  const deployment = await request(createVercelDeploymentApiUrl(hostname, process.env.VERCEL_ACCOUNT_ID));
-  const alias = await getAlias(domain, projectId);
+  const deployment = await request(createVercelDeploymentApiUrl(hostname, accountId));
+  const alias = await getAlias(domain, projectId, accountId);
   const hasAliases = Array.isArray(deployment.alias);
+  const recent = await request(createVercelDeploymentListApiUrl(projectId, accountId));
+  if (!Array.isArray(recent?.deployments)) {
+    throw new Error("Vercel deployment list response is invalid");
+  }
+  const recentDeployments = await Promise.all(recent.deployments.map(async (summary) => {
+    const details = summary.id === deployment.id
+      ? deployment
+      : await request(createVercelDeploymentApiUrl(summary.id, accountId));
+    const detailsAliases = Array.isArray(details.alias);
+    return {
+      id: details.id,
+      createdAt: summary.createdAt ?? summary.created,
+      readyState: details.readyState,
+      target: details.target ?? null,
+      branch: deploymentBranch(details) ?? null,
+      commitSha: deploymentCommit(details) ?? null,
+      hasStagingDomainAlias: detailsAliases ? details.alias.includes(domain) : null,
+    };
+  }));
   console.log(JSON.stringify({
+    candidateId: deployment.id,
     projectMatches: deployment.projectId === projectId,
     isReady: deployment.readyState === "READY",
     isPreview: deployment.target === null,
@@ -338,14 +423,33 @@ async function inspectCandidate(url, expectedCommit) {
     aliasesMetadataPresent: hasAliases,
     hasStagingDomainAlias: hasAliases ? deployment.alias.includes(domain) : null,
     stagingDomainPointsToCandidate: alias?.deploymentId === deployment.id,
+    candidateReleaseEnvironmentIsStaging:
+      deploymentMetadata(deployment)?.moraleReleaseEnvironment === "staging",
+    currentStagingAliasDeploymentId: alias?.deploymentId ?? null,
+    recentStagingDeployments: recentDeployments,
   }));
 }
 
-async function getAlias(domain, projectId) {
+async function verifyRestoreTarget(deploymentId) {
+  const id = requireValue(deploymentId, "deployment ID");
+  const projectId = requireValue(process.env.VERCEL_PROJECT_ID, "VERCEL_PROJECT_ID");
+  const accountId = requireValue(process.env.VERCEL_ACCOUNT_ID, "VERCEL_ACCOUNT_ID");
+  if (!/^dpl_[A-Za-z0-9]+$/.test(id)) {
+    throw new Error("Restore target deployment ID is invalid");
+  }
+  const deployment = await request(createVercelDeploymentApiUrl(id, accountId));
+  const verifiedId = verifyVercelRestoreTarget(deployment, {
+    expectedProjectId: projectId,
+    expectedDeploymentId: id,
+  });
+  console.log(`Restore target ${verifiedId} is a READY Staging deployment in the configured project.`);
+}
+
+async function getAlias(domain, projectId, accountId = process.env.VERCEL_ACCOUNT_ID) {
   const url = new URL(`/v4/aliases/${encodeURIComponent(domain)}`, API_ORIGIN);
   url.searchParams.set("projectId", projectId);
-  if (process.env.VERCEL_ACCOUNT_ID) {
-    url.searchParams.set("teamId", process.env.VERCEL_ACCOUNT_ID);
+  if (accountId) {
+    url.searchParams.set("teamId", accountId);
   }
   const token = requireValue(process.env.VERCEL_TOKEN, "VERCEL_TOKEN");
   const response = await fetch(url, {
@@ -379,6 +483,7 @@ async function activateAlias(deploymentId, domain, fallbackPreviousDeploymentId 
 }
 
 async function restoreAlias(deploymentId, domain) {
+  await verifyRestoreTarget(deploymentId);
   await activateAlias(deploymentId, domain);
   console.log("Previous Staging deployment alias restored.");
 }
