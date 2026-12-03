@@ -176,6 +176,31 @@ export function verifyVercelAlias(aliasInfo, expectedProjectId, expectedDomain, 
   return aliasInfo.deploymentId;
 }
 
+export function normalizeVercelDeploymentHostname(value) {
+  if (typeof value !== "string" || !value) {
+    throw new Error("Vercel returned an invalid deployment URL");
+  }
+
+  let url;
+  try {
+    url = new URL(value.startsWith("https://") ? value : `https://${value}`);
+  } catch {
+    throw new Error("Vercel returned an invalid deployment URL");
+  }
+  if (
+    url.protocol !== "https:"
+    || url.username
+    || url.password
+    || url.pathname !== "/"
+    || url.search
+    || url.hash
+    || !url.hostname.endsWith(".vercel.app")
+  ) {
+    throw new Error("Vercel returned an invalid deployment URL");
+  }
+  return url.hostname;
+}
+
 function deploymentMetadata(deployment) {
   if (deployment?.meta && typeof deployment.meta === "object") return deployment.meta;
   if (typeof deployment?.meta === "string") {
@@ -333,7 +358,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (command === "verify-project-domain") await inspectProjectDomain();
   else if (command === "verify-project-link") await verifyProjectLink();
   else if (command === "verify-deployment") await verifyDeployment(args[0], args[1]);
+  else if (command === "normalize-deployment-url") console.log(normalizeVercelDeploymentHostname(args[0]));
   else if (command === "activate-alias") await activateAlias(args[0], args[1], args[2]);
   else if (command === "restore-alias") await restoreAlias(args[0], args[1]);
-  else throw new Error("Usage: node scripts/vercel-release-checks.mjs <verify-project-domain|verify-project-link|verify-deployment|activate-alias|restore-alias> [arguments]");
+  else throw new Error("Usage: node scripts/vercel-release-checks.mjs <verify-project-domain|verify-project-link|verify-deployment|normalize-deployment-url|activate-alias|restore-alias> [arguments]");
 }
