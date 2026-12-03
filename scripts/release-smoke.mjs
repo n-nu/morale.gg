@@ -29,9 +29,27 @@ if (!oidcRequestUrl || !oidcRequestToken) {
   throw new Error("GitHub Actions OIDC credentials are unavailable.");
 }
 
-const requestUrl = new URL(oidcRequestUrl);
-if (requestUrl.protocol !== "https:" || requestUrl.hostname !== "pipelines.actions.githubusercontent.com") {
+let requestUrl;
+try {
+  requestUrl = new URL(oidcRequestUrl);
+} catch {
   throw new Error("GitHub Actions OIDC request URL is invalid.");
+}
+if (
+  requestUrl.protocol !== "https:"
+  || requestUrl.hostname !== "pipelines.actions.githubusercontent.com"
+  || requestUrl.port
+  || requestUrl.username
+  || requestUrl.password
+) {
+  const endpointProblems = [];
+  if (requestUrl.protocol !== "https:") endpointProblems.push(`protocol=${requestUrl.protocol}`);
+  if (requestUrl.hostname !== "pipelines.actions.githubusercontent.com") {
+    endpointProblems.push(`host=${requestUrl.hostname || "unknown"}`);
+  }
+  if (requestUrl.port) endpointProblems.push("nonstandardPort=true");
+  if (requestUrl.username || requestUrl.password) endpointProblems.push("userinfo=true");
+  throw new Error(`GitHub Actions OIDC request URL is invalid (${endpointProblems.join(", ")}).`);
 }
 requestUrl.searchParams.set("audience", "https://github.com/n-nu");
 
