@@ -4,6 +4,15 @@ on:
   push:
     branches:
       - staging
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Run isolated Vercel diagnostics or release the Staging branch tip
+        required: true
+        type: choice
+        options:
+          - diagnostics
+          - release
 
 permissions:
   contents: read
@@ -13,57 +22,76 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify-project-alias:
-    name: Verify Staging alias with project-scoped token
+  validate-request:
+    name: Validate Staging operation
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 2
+    steps:
+      - name: Require explicit release enablement and the protected Staging ref
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          OPERATION: ${{ inputs.operation }}
+          REF: ${{ github.ref }}
+          STAGING_RELEASE_ENABLED: ${{ vars.STAGING_RELEASE_ENABLED }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$OPERATION" == "release" && "$STAGING_RELEASE_ENABLED" != "true" ]]; then
+            echo "Staging releases are disabled. Set the repository variable only after diagnostics pass."
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REF" != "refs/heads/staging" ]]; then
+            echo "Staging operations must be dispatched from the staging branch."
+            exit 1
+          fi
+          echo "Staging operation request is valid."
+
+  verify-project-domain:
+    name: Verify Staging Vercel project and domain
+    needs: validate-request
+    if: ${{ (github.event_name == 'push' && vars.STAGING_RELEASE_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.operation == 'diagnostics') || (github.event_name == 'workflow_dispatch' && inputs.operation == 'release' && vars.STAGING_RELEASE_ENABLED == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: staging
+    outputs:
+      account_id: ${{ steps.project.outputs.account_id }}
+      previous_deployment_id: ${{ steps.project.outputs.previous_deployment_id }}
     env:
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
-      - name: Check the existing alias in the scoped project
-        run: |
-          node --input-type=module -e '
-          const { VERCEL_TOKEN, VERCEL_PROJECT_ID, STAGING_DOMAIN } = process.env;
-          if (!VERCEL_TOKEN || !VERCEL_PROJECT_ID || !STAGING_DOMAIN) {
-            throw new Error("Missing Vercel alias preflight configuration");
-          }
-          const url = new URL("https://api.vercel.com/v4/aliases");
-          url.searchParams.set("projectId", VERCEL_PROJECT_ID);
-          url.searchParams.set("domain", STAGING_DOMAIN);
-          url.searchParams.set("limit", "100");
-          const response = await fetch(url, {
-            headers: { Authorization: `Bearer ${VERCEL_TOKEN}` },
-          });
-          if (!response.ok) {
-            throw new Error(`Project alias preflight failed (HTTP ${response.status})`);
-          }
-          const { aliases } = await response.json();
-          if (!Array.isArray(aliases) || !aliases.some(
-            (alias) => alias.alias === STAGING_DOMAIN && alias.projectId === VERCEL_PROJECT_ID
-          )) {
-            throw new Error("Staging alias is not assigned to the configured Vercel project");
-          }
-          console.log("Staging alias is visible in the configured Vercel project");
-          '
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify the exact protected branch tip
+        run: node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
+      - name: Verify project ownership, domain verification, and current alias
+        id: project
+        run: node scripts/vercel-release-checks.mjs verify-project-domain
 
   migrate-and-deploy:
-    name: Migrate and deploy Staging candidate
-    needs: verify-project-alias
+    name: Prepare and deploy Staging candidate
+    needs: verify-project-domain
+    if: ${{ needs.verify-project-domain.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: staging
     outputs:
-      deployment_url: ${{ steps.deploy.outputs.deployment_url }}
+      deployment_url: ${{ steps.verify-deployment.outputs.deployment_url }}
+      deployment_id: ${{ steps.verify-deployment.outputs.deployment_id }}
     env:
       RELEASE_DATABASE_PROJECT_ID: ${{ vars.STAGING_NEON_PROJECT_ID }}
       RELEASE_DATABASE_ENDPOINT_ID: ${{ vars.STAGING_NEON_ENDPOINT_ID }}
       RELEASE_DATABASE_BRANCH_ID: ${{ vars.STAGING_NEON_BRANCH_ID }}
       RELEASE_DATABASE_NAME: ${{ vars.STAGING_NEON_DATABASE_NAME }}
       RELEASE_DATABASE_HOST: ${{ vars.STAGING_NEON_DATABASE_HOST }}
+      STAGING_NEON_DATABASE_NAME: ${{ vars.STAGING_NEON_DATABASE_NAME }}
+      STAGING_NEON_DATABASE_HOST: ${{ vars.STAGING_NEON_DATABASE_HOST }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_ACCOUNT_ID: ${{ needs.verify-project-domain.outputs.account_id }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
     steps:
       - uses: actions/checkout@v4
@@ -75,49 +103,52 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - run: npm run db:validate
+      - name: Pull Staging branch Preview configuration
+        run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=staging
+        env:
+          VERCEL_ORG_ID: ${{ needs.verify-project-domain.outputs.account_id }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - name: Verify pulled project owner and project ID
+        run: node scripts/vercel-release-checks.mjs verify-project-link
+      - name: Verify runtime target and migration credential separation
+        run: node scripts/verify-vercel-runtime-env.mjs .vercel/.env.preview.local
+
+      - name: Validate migration configuration
+        if: ${{ github.event_name == 'push' || inputs.operation == 'release' }}
+        run: npm run db:validate
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-      - run: npm run db:generate
+      - name: Generate Prisma client
+        if: ${{ github.event_name == 'push' || inputs.operation == 'release' }}
+        run: npm run db:generate
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-      - name: Preflight migration target
+      - name: Preflight migration target and pending history
+        if: ${{ github.event_name == 'push' || inputs.operation == 'release' }}
         run: node scripts/release-lifecycle.mjs preflight staging
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Deploy pending migrations
+        if: ${{ github.event_name == 'push' || inputs.operation == 'release' }}
         run: npx prisma migrate deploy
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-      - name: Verify migration status
+      - name: Verify migration status and checksums
+        if: ${{ github.event_name == 'push' || inputs.operation == 'release' }}
         run: npx prisma migrate status
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-      - name: Verify released schema
+      - name: Verify released schema and integrity
+        if: ${{ github.event_name == 'push' || inputs.operation == 'release' }}
         run: node scripts/release-lifecycle.mjs verify staging
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-      - name: Pull Vercel staging configuration
-        run: npx vercel@68.2.0 pull --yes --environment=preview --git-branch=staging
-        env:
-          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      - name: Verify Vercel project link
-        run: |
-          node -e '
-          const fs = require("node:fs");
-          const project = JSON.parse(fs.readFileSync(".vercel/project.json", "utf8"));
-          if (project.projectId !== process.env.VERCEL_PROJECT_ID || typeof project.orgId !== "string" || !/^[A-Za-z0-9_-]+$/.test(project.orgId)) {
-            throw new Error("Vercel project link does not match the configured project or lacks owner metadata");
-          }
-          fs.appendFileSync(process.env.GITHUB_ENV, `VERCEL_ORG_ID=${project.orgId}\n`);
-          console.log("Vercel project link verified");
-          '
+
       - name: Build exact release commit
         run: npx vercel@68.2.0 build --yes
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      - name: Deploy exact release commit without alias
+      - name: Deploy exact commit as an unaliased Preview candidate
         id: deploy
         run: |
           set -euo pipefail
@@ -133,10 +164,17 @@ jobs:
           echo "deployment_url=$DEPLOYMENT_URL" >> "$GITHUB_OUTPUT"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - name: Verify candidate deployment readiness and exact commit
+        id: verify-deployment
+        run: node scripts/vercel-release-checks.mjs verify-deployment "$DEPLOYMENT_URL" "$GITHUB_SHA"
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment_url }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   smoke-candidate:
     name: Smoke-test protected Staging candidate
     needs: migrate-and-deploy
+    if: ${{ needs.migrate-and-deploy.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: staging
@@ -152,29 +190,86 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Smoke-test the unaliased Staging deployment
+      - name: Smoke-test the unaliased Staging deployment using OIDC
         run: node scripts/release-smoke.mjs "$CANDIDATE_URL"
 
   activate:
     name: Activate verified Staging candidate
     needs:
+      - verify-project-domain
       - migrate-and-deploy
       - smoke-candidate
+    if: ${{ (github.event_name == 'push' || inputs.operation == 'release') && needs.verify-project-domain.result == 'success' && needs.migrate-and-deploy.result == 'success' && needs.smoke-candidate.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    outputs:
+      old_deployment_id: ${{ steps.activate-alias.outputs.old_deployment_id }}
+    env:
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
+      VERCEL_DEPLOYMENT_ID: ${{ needs.migrate-and-deploy.outputs.deployment_id }}
+      VERCEL_DEPLOYMENT_URL: ${{ needs.migrate-and-deploy.outputs.deployment_url }}
+      PREVIOUS_DEPLOYMENT_ID: ${{ needs.verify-project-domain.outputs.previous_deployment_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify candidate and branch tip immediately before activation
+        id: activate-alias
+        run: |
+          node scripts/vercel-release-checks.mjs verify-deployment "$VERCEL_DEPLOYMENT_URL" "$GITHUB_SHA"
+          node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
+          node scripts/vercel-release-checks.mjs activate-alias "$VERCEL_DEPLOYMENT_ID" "$STAGING_DOMAIN" "$PREVIOUS_DEPLOYMENT_ID"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+  smoke-active:
+    name: Verify activated Staging domain
+    needs:
+      - activate
+    if: ${{ needs.activate.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Smoke-test the active Staging domain using OIDC
+        run: node scripts/release-smoke.mjs "https://${{ vars.STAGING_DOMAIN }}" active
+
+  rollback-alias:
+    name: Restore previous Staging deployment after failed activation checks
+    needs:
+      - activate
+      - smoke-active
+    if: ${{ always() && needs.activate.outputs.old_deployment_id != '' && (needs.activate.result == 'failure' || needs.smoke-active.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: staging
     env:
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       STAGING_DOMAIN: ${{ vars.STAGING_DOMAIN }}
-      VERCEL_DEPLOYMENT_URL: ${{ needs.migrate-and-deploy.outputs.deployment_url }}
+      PREVIOUS_DEPLOYMENT_ID: ${{ needs.activate.outputs.old_deployment_id }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
-      - name: Activate exact release commit
-        run: |
-          node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
-          npx vercel@68.2.0 alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Restore and verify the previous Staging alias
+        run: node scripts/vercel-release-checks.mjs restore-alias "$PREVIOUS_DEPLOYMENT_ID" "$STAGING_DOMAIN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
