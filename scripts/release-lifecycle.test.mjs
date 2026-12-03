@@ -364,12 +364,20 @@ test("staging smoke and commit verification precede alias activation", async () 
   const migrationDeploy = workflow.indexOf("name: Deploy pending migrations");
   const migrationStatus = workflow.indexOf("name: Verify migration status");
   const commitCheck = activateJob.indexOf('node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"');
-  const activation = workflow.indexOf("npx vercel@latest alias set");
+  const activation = workflow.indexOf("npx vercel@68.2.0 alias set");
 
   assert.ok(migrationPreflight >= 0 && migrationPreflight < migrationDeploy);
   assert.ok(migrationDeploy < migrationStatus);
   assert.doesNotMatch(workflow.slice(0, migrationDeploy), /npx prisma migrate status/);
   assert.ok(workflow.includes("--git-branch=staging"));
+  assert.equal((workflow.match(/npx vercel@68\.2\.0/g) || []).length, 4);
+  assert.doesNotMatch(workflow, /npx vercel@latest/);
+  assert.equal((workflow.match(/--scope "\$VERCEL_ORG_ID"/g) || []).length, 4);
+  assert.match(workflow, /project\.projectId !== process\.env\.VERCEL_PROJECT_ID/);
+  assert.match(workflow, /--project "\$VERCEL_PROJECT_ID"/);
+  assert.match(workflow, /--meta githubDeployment=1/);
+  assert.match(workflow, /--meta githubCommitRef=staging/);
+  assert.match(workflow, /--meta githubCommitSha="\$GITHUB_SHA"/);
   assert.match(smokeJob, /id-token:\s*write/);
   assert.doesNotMatch(workflow.slice(0, smokeJobStart), /id-token:\s*write/);
   assert.doesNotMatch(activateJob, /id-token:\s*write/);

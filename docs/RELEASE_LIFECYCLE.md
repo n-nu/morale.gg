@@ -221,6 +221,11 @@ The custom release preflight determines pending migrations and verifies their
 checksums and live Staging assumptions before `prisma migrate deploy`. Prisma
 CLI migration status is checked after deployment, because its pre-deployment
 status command exits nonzero when approved migrations are still pending.
+Every Vercel CLI operation is pinned to version `68.2.0` and explicitly scoped
+to the configured team. The workflow verifies the pulled `.vercel/project.json`
+project ID before building, passes the configured project explicitly during
+deployment, and marks the candidate as a GitHub deployment with branch
+`staging` and the exact release SHA.
 
 The Production release SHA is passed to shell steps through an environment
 variable rather than interpolated into shell source. Production remains

@@ -62,18 +62,24 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
       - name: Pull Vercel staging configuration
-        run: npx vercel@latest pull --yes --environment=preview --git-branch=staging
+        run: npx vercel@68.2.0 pull --yes --scope "$VERCEL_ORG_ID" --environment=preview --git-branch=staging
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - name: Verify Vercel project link
+        run: |
+          node -e 'const fs = require("node:fs"); const project = JSON.parse(fs.readFileSync(".vercel/project.json", "utf8")); if (project.projectId !== process.env.VERCEL_PROJECT_ID || !project.orgId) throw new Error("Vercel project link does not match the configured project"); console.log("Vercel project link verified");'
       - name: Build exact release commit
-        run: npx vercel@latest build --yes
+        run: npx vercel@68.2.0 build --yes --scope "$VERCEL_ORG_ID"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Deploy exact release commit without alias
         id: deploy
         run: |
           set -euo pipefail
-          DEPLOYMENT_URL=$(npx vercel@latest deploy --prebuilt --yes \
+          DEPLOYMENT_URL=$(npx vercel@68.2.0 deploy --prebuilt --yes \
+            --scope "$VERCEL_ORG_ID" \
+            --project "$VERCEL_PROJECT_ID" \
+            --meta githubDeployment=1 \
             --meta githubCommitRef=staging \
             --meta githubCommitSha="$GITHUB_SHA")
           if [[ ! "$DEPLOYMENT_URL" =~ ^[[:alnum:].-]+$ ]]; then
@@ -126,6 +132,6 @@ jobs:
       - name: Activate exact release commit
         run: |
           node scripts/verify-release-commit.mjs staging "$GITHUB_SHA"
-          npx vercel@latest alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN"
+          npx vercel@68.2.0 alias set "$VERCEL_DEPLOYMENT_URL" "$STAGING_DOMAIN" --scope "$VERCEL_ORG_ID"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
