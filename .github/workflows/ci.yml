@@ -55,6 +55,8 @@ jobs:
           node "$RUNNER_TEMP/check-migrations.mjs" origin/staging HEAD --allow-missing
           node "$RUNNER_TEMP/check-migrations.mjs" origin/main HEAD --allow-missing
       - run: npm ci
+      - run: npx tsx --conditions react-server --test src/lib/staging-runtime-identity.test.ts
+        if: github.event_name == 'pull_request'
       - run: npm run db:validate
       - run: npm run db:generate
       - run: npx next typegen

@@ -66,6 +66,74 @@ export function verifyVercelProjectLink(projectLink, expectedProjectId, expected
   return projectLink.orgId;
 }
 
+export async function fetchVercelPreviewBranchEnvironment({
+  token,
+  projectId,
+  accountId,
+  gitBranch = "staging",
+  fetchImpl = fetch,
+}) {
+  requireValue(token, "VERCEL_TOKEN");
+  requireValue(projectId, "VERCEL_PROJECT_ID");
+  requireValue(accountId, "VERCEL_ACCOUNT_ID");
+  const url = new URL(`/v10/projects/${encodeURIComponent(projectId)}/env`, API_ORIGIN);
+  url.searchParams.set("gitBranch", gitBranch);
+  url.searchParams.set("decrypt", "true");
+  url.searchParams.set("teamId", accountId);
+
+  const response = await fetchImpl(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    throw new Error(`Unable to verify Vercel Preview environment (HTTP ${response.status})`);
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("Vercel Preview environment response is invalid");
+  }
+  const variables = Array.isArray(payload) ? payload : payload?.envs;
+  if (!Array.isArray(variables) || payload?.pagination?.next != null) {
+    throw new Error("Vercel Preview environment response is incomplete");
+  }
+
+  const environment = {};
+  for (const variable of variables) {
+    if (!variable || variable.gitBranch !== gitBranch) {
+      throw new Error("Vercel returned environment variables outside the Staging branch filter");
+    }
+    const targets = Array.isArray(variable.target)
+      ? variable.target
+      : typeof variable.target === "string"
+        ? [variable.target]
+        : [];
+    if (!targets.includes("preview")) {
+      throw new Error("Vercel returned a non-Preview variable for the Staging branch");
+    }
+    if (typeof variable.key !== "string" || !variable.key || typeof variable.value !== "string") {
+      throw new Error("Vercel Preview environment contains an invalid variable");
+    }
+    if (Object.hasOwn(environment, variable.key)) {
+      throw new Error("Vercel Preview environment contains duplicate Staging variables");
+    }
+    if (
+      variable.key === "DATABASE_URL"
+      && (variable.decrypted === false || variable.decrypted === "false" || variable.value === "[SENSITIVE]")
+    ) {
+      throw new Error("Vercel did not decrypt the Staging runtime database configuration");
+    }
+    environment[variable.key] = variable.value;
+  }
+
+  if (!Object.hasOwn(environment, "DATABASE_URL")) {
+    throw new Error("Vercel has no Staging branch-specific runtime DATABASE_URL");
+  }
+  return environment;
+}
+
 export function verifyVercelAlias(aliasInfo, expectedProjectId, expectedDomain, expectedDeploymentId) {
   if (
     !aliasInfo
