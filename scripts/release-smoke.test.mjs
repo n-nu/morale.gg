@@ -5,13 +5,16 @@ async function runSmokeTest(statusForPath, {
   requestUrl,
   requestToken,
   oidcStatus = 200,
+  protectionStatus = 401,
+  mode = "candidate",
+  healthBody = { status: "ok" },
   onSmokeRequest,
 } = {}) {
   const previousArgv = process.argv;
   const previousFetch = globalThis.fetch;
   const previousRequestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
   const previousRequestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-  process.argv = [process.execPath, "scripts/release-smoke.mjs", "https://example.test"];
+  process.argv = [process.execPath, "scripts/release-smoke.mjs", "https://example.test", mode];
   if (requestUrl === undefined) requestUrl = "https://pipelines.actions.githubusercontent.com/oidc";
   if (requestToken === undefined) requestToken = "test-only-request-token";
   if (requestUrl) process.env.ACTIONS_ID_TOKEN_REQUEST_URL = requestUrl;
@@ -29,7 +32,23 @@ async function runSmokeTest(statusForPath, {
       });
     }
     if (onSmokeRequest) onSmokeRequest(parsedUrl, options);
-    return new Response(null, { status: statusForPath(parsedUrl.pathname) });
+    if (parsedUrl.pathname === "/api/health" && !options.headers?.["x-vercel-trusted-oidc-idp-token"]) {
+      return new Response(null, { status: protectionStatus });
+    }
+    const status = statusForPath(parsedUrl.pathname);
+    if (parsedUrl.pathname === "/api/health" && status === 200) {
+      return new Response(JSON.stringify(healthBody), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (["/", "/events", "/leaderboard", "/players"].includes(parsedUrl.pathname) && status === 307) {
+      return new Response(null, {
+        status,
+        headers: { location: `/staging-access?next=${encodeURIComponent(parsedUrl.pathname)}` },
+      });
+    }
+    return new Response(null, { status });
   };
   try {
     await import(`./release-smoke.mjs?test=${Date.now()}-${Math.random()}`);
@@ -46,41 +65,62 @@ async function runSmokeTest(statusForPath, {
   return null;
 }
 
-test("smoke checks reject server errors on protected routes", async () => {
-  const error = await runSmokeTest((path) => path === "/admin" ? 500 : 200);
-  assert.match(error.message, /Protected route returned an unexpected status/);
+const passingStatus = (path) => {
+  if (path === "/api/health" || path === "/staging-access") return 200;
+  if (["/", "/events", "/leaderboard", "/players"].includes(path)) return 307;
+  return 200;
+};
+
+test("smoke checks require the candidate to reach the database health endpoint", async () => {
+  const error = await runSmokeTest((path) => path === "/api/health" ? 503 : passingStatus(path));
+  assert.match(error.message, /Database health check failed: HTTP 503/);
 });
 
-test("smoke checks reject deployment-protection redirects on public routes", async () => {
-  const error = await runSmokeTest((path) => path === "/" ? 302 : 200);
-  assert.match(error.message, /Smoke check failed for \/: HTTP 302/);
+test("candidate smoke checks fail when Vercel deployment protection is bypassed", async () => {
+  const error = await runSmokeTest(passingStatus, { protectionStatus: 200 });
+  assert.match(error.message, /Candidate deployment protection is not enforced/);
 });
 
-test("smoke checks accept expected protected-route denials", async () => {
-  const error = await runSmokeTest((path) => ["/admin", "/staging-admin", "/dev"].includes(path) ? 403 : 200);
+test("active-domain smoke checks tolerate the existing public-domain exception", async () => {
+  const error = await runSmokeTest(passingStatus, {
+    mode: "active",
+    protectionStatus: 200,
+  });
   assert.equal(error, null);
 });
 
-test("smoke checks use a GitHub OIDC token for Vercel Trusted Sources", async () => {
+test("smoke checks reject unexpected health payloads", async () => {
+  const error = await runSmokeTest(passingStatus, {
+    healthBody: { status: "ok", database: "private-name" },
+  });
+  assert.match(error.message, /unexpected response/);
+});
+
+test("smoke checks require protected application routes to retain the Staging access gate", async () => {
+  const error = await runSmokeTest((path) => path === "/" ? 200 : passingStatus(path));
+  assert.match(error.message, /Staging access gate failed for \//);
+});
+
+test("smoke checks send the GitHub OIDC token to the database health probe", async () => {
   let observedHeader;
-  const error = await runSmokeTest(
-    (path) => ["/admin", "/staging-admin", "/dev"].includes(path) ? 403 : 200,
-    {
-      onSmokeRequest: (_url, options) => {
-        observedHeader = options.headers["x-vercel-trusted-oidc-idp-token"];
-      },
+  const error = await runSmokeTest(passingStatus, {
+    onSmokeRequest: (url, options) => {
+      if (url.pathname === "/api/health") {
+        const token = options.headers?.["x-vercel-trusted-oidc-idp-token"];
+        if (token) observedHeader = token;
+      }
     },
-  );
+  });
   assert.equal(error, null);
   assert.equal(observedHeader, "test-only-oidc-token");
 });
 
 test("smoke checks fail closed without GitHub OIDC credentials", async () => {
-  const error = await runSmokeTest(() => 200, { requestUrl: "", requestToken: "" });
+  const error = await runSmokeTest(passingStatus, { requestUrl: "", requestToken: "" });
   assert.match(error.message, /GitHub Actions OIDC credentials are unavailable/);
 });
 
 test("smoke checks fail closed when GitHub OIDC token issuance fails", async () => {
-  const error = await runSmokeTest(() => 200, { oidcStatus: 401 });
+  const error = await runSmokeTest(passingStatus, { oidcStatus: 401 });
   assert.match(error.message, /GitHub Actions OIDC token request failed: HTTP 401/);
 });
