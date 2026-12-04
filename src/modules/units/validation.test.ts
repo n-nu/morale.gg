@@ -54,6 +54,10 @@ test("validates authority levels and permission scopes", () => {
     { permission: "MANAGE_AWARDS", scope: "SELF_AND_DESCENDANTS" },
   );
   assert.deepEqual(
+    validateGrant({ permission: "AWARD_BOARD", scope: "SELF_AND_DESCENDANTS" }),
+    { permission: "AWARD_BOARD", scope: "SELF_AND_DESCENDANTS" },
+  );
+  assert.deepEqual(
     validateGrant({ permission: "MANAGE_STRUCTURE", scope: "" }),
     { permission: "MANAGE_STRUCTURE", scope: null },
   );
@@ -80,6 +84,7 @@ test("validates RootUnit catalog fields and ordering", () => {
       description: "Service",
       imageRef: null,
       sortOrder: 3,
+      possessionPolicy: "COLLECTIBLE",
     },
   );
   assert.throws(() => validateAward({

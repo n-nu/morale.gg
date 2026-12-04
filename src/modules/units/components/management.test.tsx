@@ -358,7 +358,7 @@ test("permission forms expose only existing permissions and scopes", async () =>
   const html = renderToStaticMarkup(<AuthorizedUserManagement unitId="u1" entries={[staff]} manageableMembershipIds={["m-staff"]} />);
   const select = segment(html, 'name="permission"', "</select>");
   const options = [...select.matchAll(/value="([A-Z_]+)"/g)].map(([, value]) => value);
-  assert.deepEqual(options, ["MANAGE_UNIT", "MANAGE_AWARDS", "AWARD_CREATION", "AWARD_GRANT", "AWARD_REVOCATION", "MANAGE_ROSTER", "REQUEST_EVENT_PARTICIPATION", "MANAGE_EVENTS", "SUBMIT_AUDITS", "MANAGE_AUTHORIZED_USERS"]);
+  assert.deepEqual(options, ["MANAGE_UNIT", "MANAGE_AWARDS", "AWARD_BOARD", "MANAGE_ROSTER", "REQUEST_EVENT_PARTICIPATION", "MANAGE_EVENTS", "SUBMIT_AUDITS", "MANAGE_AUTHORIZED_USERS"]);
   const scopes = [...segment(html, 'name="scope" required', "</select>").matchAll(/value="([A-Z_]+)"/g)].map(([, value]) => value);
   assert.deepEqual(scopes, ["SELF", "SELF_AND_CHILDREN", "SELF_AND_DESCENDANTS"]);
   assert.match(html, /name="permission" value="MANAGE_STRUCTURE"\/><input type="hidden" name="scope" value=""\/>/);

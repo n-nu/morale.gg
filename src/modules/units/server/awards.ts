@@ -7,9 +7,9 @@ import { getCurrentUnitIdsForPlayer } from "@/modules/players/server/queries";
 import { prisma } from "@/lib/prisma";
 
 import {
-  canGrantAwards,
   canManageAwards,
   canManageRootAwardCatalog,
+  canPrepareAwardBoards,
   canRevokeAwards,
 } from "./authorization";
 import {
@@ -71,6 +71,54 @@ async function requireRootCatalogAccess(
     throw new UnitManagementError("Manage Awards at this RootUnit to edit its Award definitions.");
   }
 }
+
+export async function listAwardBoardOptions(
+    unitIdValue: unknown,
+    dependencies: AwardDependencies = {},
+  ) {
+    const db = dependencies.db ?? prisma;
+    const getUserId = dependencies.getUserId ?? getAuthenticatedUserId;
+    const unitId = requiredText(unitIdValue, "Unit");
+    const userId = await requireUser(getUserId);
+    if (!(await canPrepareAwardBoards(userId, unitId, db))
+      && !(await canManageAwards(userId, unitId, db))) {
+      throw new UnitManagementError("AWARD_BOARD or MANAGE_AWARDS permission is required.");
+    }
+    const unit = await db.unit.findUnique({
+      where: { id: unitId },
+      select: { rootUnitId: true },
+    });
+    if (!unit?.rootUnitId) throw new UnitManagementError("Unit not found.");
+    return db.awardDefinition.findMany({
+      where: {
+        rootUnitId: unit.rootUnitId,
+        archivedAt: null,
+        inactiveAt: null,
+      },
+      select: {
+        id: true,
+        category: true,
+        name: true,
+        description: true,
+        imageRef: true,
+        possessionPolicy: true,
+        sortOrder: true,
+        archivedAt: true,
+        issuingUnit: { select: { id: true, name: true } },
+        variants: {
+          where: { archivedAt: null },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, imageRef: true, sortOrder: true },
+        },
+        _count: { select: { playerGrants: true, unitGrants: true } },
+      },
+      orderBy: [{ category: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
+    }).then((awards) => awards.map(({ _count, category, ...award }) => ({
+      ...award,
+      category,
+      quantityAwarded: category === "PLAYER" ? _count.playerGrants : _count.unitGrants,
+    })));
+  }
 
 export async function listAwardCategories(
   unitIdValue: unknown,
@@ -792,7 +840,7 @@ export async function getPlayerAwardManagementData(
   const authorizedMemberships = await Promise.all(
     memberships.map(async (membership) => ({
       ...membership,
-      allowed: await canGrantAwards(userId, membership.id, db),
+      allowed: await canManageAwards(userId, membership.id, db),
     })),
   );
   const rootUnitIds = [...new Set(
@@ -834,8 +882,7 @@ async function requireUnitAwardAccess(
   unitId: string,
   database: AwardDatabase,
 ) {
-  if (!(await canGrantAwards(userId, unitId, database))
-    && !(await canManageAwards(userId, unitId, database))) {
+  if (!(await canManageAwards(userId, unitId, database))) {
     const unitForOwner = await database.unit.findUnique({
       where: { id: unitId },
       select: { rootUnitId: true, commanderUserId: true },
@@ -874,9 +921,8 @@ async function requireAwardGrantPolicyAccess(
   if (award.grantPolicy === "DELEGATED") return;
 
   if (award.grantPolicy === "ISSUER_CONTROLLED") {
-    if (!(await canGrantAwards(userId, issuingUnitId, database))
-      && !(await canManageAwards(userId, issuingUnitId, database))) {
-      throw new UnitManagementError("Issuer-controlled Awards require Award Grant authority for the issuing Unit.");
+    if (!(await canManageAwards(userId, issuingUnitId, database))) {
+      throw new UnitManagementError("Issuer-controlled Awards require MANAGE_AWARDS authority for the issuing Unit.");
     }
     return;
   }
@@ -890,8 +936,7 @@ async function requireAwardGrantPolicyAccess(
   }
   const allowed = await Promise.all(
     authorities.map(async ({ unitId }) =>
-      (await canGrantAwards(userId, unitId, database))
-      || (await canManageAwards(userId, unitId, database))),
+      await canManageAwards(userId, unitId, database)),
   );
   if (!allowed.some(Boolean)) {
     throw new UnitManagementError("Manage Awards for a designated authority Unit.");
@@ -933,8 +978,7 @@ async function requirePlayerAwardAccess(
   }
   const authorized = await Promise.all(
     memberships.map(async ({ id }) =>
-      (await canGrantAwards(userId, id, database))
-      || (await canManageAwards(userId, id, database))),
+      await canManageAwards(userId, id, database)),
   );
   if (!authorized.some(Boolean)) {
     const root = await database.unit.findUnique({
@@ -963,16 +1007,14 @@ async function requirePlayerAwardRemovalAccess(
       select: { id: true },
     });
   if (memberships.length === 0) {
-    if ((await canRevokeAwards(userId, rootUnitId, database))
-      || (await canManageAwards(userId, rootUnitId, database))) return;
+    if (await canManageAwards(userId, rootUnitId, database)) return;
     throw new UnitManagementError(
       "Only the RootUnit owner or a full-root Award manager can remove an orphaned Player Award.",
     );
   }
   const authorized = await Promise.all(
     memberships.map(async ({ id }) =>
-      (await canRevokeAwards(userId, id, database))
-      || (await canManageAwards(userId, id, database))),
+      await canManageAwards(userId, id, database)),
   );
   if (!authorized.some(Boolean)) {
     const root = await database.unit.findUnique({
@@ -1218,8 +1260,9 @@ export async function listAwardBoards(
   const getUserId = dependencies.getUserId ?? getAuthenticatedUserId;
   const unitId = requiredText(unitIdValue, "Unit");
   const userId = await requireUser(getUserId);
-  if (!(await canGrantAwards(userId, unitId, db))) {
-    throw new UnitManagementError("AWARD_GRANT permission is required to manage Award Boards.");
+  if (!(await canPrepareAwardBoards(userId, unitId, db))
+    && !(await canManageAwards(userId, unitId, db))) {
+    throw new UnitManagementError("AWARD_BOARD or MANAGE_AWARDS permission is required to manage Award Boards.");
   }
   return db.awardBoard.findMany({
     where: { unitId },
@@ -1247,8 +1290,9 @@ export async function createAwardBoard(
   const name = requiredText(input.name, "Board name", 128);
   return db.$transaction(async (tx) => {
     const userId = await requireUser(getUserId);
-    if (!(await canGrantAwards(userId, unitId, tx))) {
-      throw new UnitManagementError("AWARD_GRANT permission is required to create Award Boards.");
+    if (!(await canPrepareAwardBoards(userId, unitId, tx))
+      && !(await canManageAwards(userId, unitId, tx))) {
+      throw new UnitManagementError("AWARD_BOARD or MANAGE_AWARDS permission is required to create Award Boards.");
     }
     return tx.awardBoard.create({
       data: { unitId, name, createdByUserId: userId, status: "DRAFT" },
@@ -1265,6 +1309,7 @@ export async function saveAwardBoardEntry(
     variantId: unknown;
     quantity: unknown;
     exclusiveReplacement?: unknown;
+    recommendationCitation?: unknown;
   },
   dependencies: AwardDependencies = {},
 ) {
@@ -1295,15 +1340,50 @@ export async function saveAwardBoardEntry(
       select: { id: true, unitId: true, status: true },
     });
     if (!board) throw new UnitManagementError("Award Board not found.");
-    if (board.status === "FINALIZED") throw new UnitManagementError("A finalized Board cannot be edited.");
-    if (!(await canGrantAwards(userId, board.unitId, tx))) {
-      throw new UnitManagementError("AWARD_GRANT permission is required to edit Award Boards.");
+    if (board.status === "FINALIZED" || board.status === "SUBMITTED" || board.status === "CONFIRMED") {
+      throw new UnitManagementError("A submitted or finalized Board cannot be edited.");
+    }
+    if (!(await canPrepareAwardBoards(userId, board.unitId, tx))
+      && !(await canManageAwards(userId, board.unitId, tx))) {
+      throw new UnitManagementError("AWARD_BOARD or MANAGE_AWARDS permission is required to edit Award Boards.");
     }
     const award = await tx.awardDefinition.findFirst({
       where: { id: awardId, category: playerId ? "PLAYER" : "UNIT" },
-      select: { id: true, variants: { where: { id: variantId, archivedAt: null }, select: { id: true } } },
+      select: {
+        id: true,
+        rootUnitId: true,
+        variants: { where: { id: variantId, archivedAt: null }, select: { id: true } },
+      },
     });
     if (!award || award.variants.length !== 1) throw new UnitManagementError("Variant is not available for this Award.");
+    if (playerId) {
+      const memberships = await getCurrentUnitIdsForPlayer(playerId, tx);
+      const units = memberships.length === 0
+        ? []
+        : await tx.unit.findMany({
+          where: { id: { in: memberships }, rootUnitId: award.rootUnitId },
+          select: { id: true },
+        });
+      if (units.length === 0) throw new UnitManagementError("The Player is not eligible in this Award Nation.");
+      const permitted = await Promise.all(units.map(async ({ id }) =>
+        (await canPrepareAwardBoards(userId, id, tx))
+        || (await canManageAwards(userId, id, tx))));
+      if (!permitted.some(Boolean)) {
+        throw new UnitManagementError("The Player is outside your Award recommendation scope.");
+      }
+    } else if (recipientUnitId) {
+      const recipient = await tx.unit.findUnique({
+        where: { id: recipientUnitId },
+        select: { id: true, rootUnitId: true },
+      });
+      if (!recipient || recipient.rootUnitId !== award.rootUnitId) {
+        throw new UnitManagementError("Cross-Nation and invalid Unit recipients are not allowed.");
+      }
+      if (!(await canPrepareAwardBoards(userId, recipientUnitId, tx))
+        && !(await canManageAwards(userId, recipientUnitId, tx))) {
+        throw new UnitManagementError("The Unit is outside your Award recommendation scope.");
+      }
+    }
     return tx.awardBoardEntry.create({
       data: {
         boardId,
@@ -1314,6 +1394,9 @@ export async function saveAwardBoardEntry(
         quantity,
         exclusiveReplacement: input.exclusiveReplacement === true
           || input.exclusiveReplacement === "true",
+        recommendationCitation: typeof input.recommendationCitation === "string" && input.recommendationCitation.trim()
+          ? input.recommendationCitation.trim()
+          : null,
       },
     });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -1334,15 +1417,85 @@ export async function confirmAwardBoard(
     });
     if (!board) throw new UnitManagementError("Award Board not found.");
     if (board.status === "FINALIZED") throw new UnitManagementError("A finalized Board cannot be changed.");
-    if (!(await canGrantAwards(userId, board.unitId, tx))) {
-      throw new UnitManagementError("AWARD_GRANT permission is required to confirm Award Boards.");
+    if (!(await canPrepareAwardBoards(userId, board.unitId, tx))
+      && !(await canManageAwards(userId, board.unitId, tx))) {
+      throw new UnitManagementError("AWARD_BOARD or MANAGE_AWARDS permission is required to submit Award Boards.");
     }
     if ((await tx.awardBoardEntry.count({ where: { boardId } })) === 0) {
       throw new UnitManagementError("Add at least one recipient before confirmation.");
     }
     return tx.awardBoard.update({
       where: { id: boardId },
-      data: { status: "CONFIRMED" },
+      data: {
+        status: "SUBMITTED",
+        submittedByUserId: userId,
+        submittedAt: new Date(),
+        reviewedByUserId: null,
+        reviewedAt: null,
+        revisionReason: null,
+      },
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+}
+
+export async function returnAwardBoardForRevision(
+  boardIdValue: unknown,
+  reasonValue: unknown,
+  dependencies: AwardDependencies = {},
+) {
+  const db = dependencies.db ?? prisma;
+  const getUserId = dependencies.getUserId ?? getAuthenticatedUserId;
+  const boardId = requiredText(boardIdValue, "Board");
+  return db.$transaction(async (tx) => {
+    const userId = await requireUser(getUserId);
+    const board = await tx.awardBoard.findUnique({
+      where: { id: boardId },
+      select: { id: true, unitId: true, status: true },
+    });
+    if (!board) throw new UnitManagementError("Award Board not found.");
+    if (board.status !== "SUBMITTED" && board.status !== "CONFIRMED") {
+      throw new UnitManagementError("Only a submitted Board can be returned for revision.");
+    }
+    if (!(await canManageAwards(userId, board.unitId, tx))) {
+      throw new UnitManagementError("MANAGE_AWARDS permission is required to return a Board.");
+    }
+    return tx.awardBoard.update({
+      where: { id: boardId },
+      data: {
+        status: "DRAFT",
+        reviewedByUserId: userId,
+        reviewedAt: new Date(),
+        revisionReason: typeof reasonValue === "string" && reasonValue.trim()
+          ? reasonValue.trim()
+          : null,
+      },
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+}
+
+export async function archiveAwardBoard(
+  boardIdValue: unknown,
+  dependencies: AwardDependencies = {},
+) {
+  const db = dependencies.db ?? prisma;
+  const getUserId = dependencies.getUserId ?? getAuthenticatedUserId;
+  const boardId = requiredText(boardIdValue, "Board");
+  return db.$transaction(async (tx) => {
+    const userId = await requireUser(getUserId);
+    const board = await tx.awardBoard.findUnique({
+      where: { id: boardId },
+      select: { id: true, unitId: true, status: true, createdByUserId: true },
+    });
+    if (!board) throw new UnitManagementError("Award Board not found.");
+    if (board.status === "FINALIZED") throw new UnitManagementError("A finalized Board cannot be archived.");
+    if (!(await canManageAwards(userId, board.unitId, tx))
+      && !(board.createdByUserId === userId
+        && (await canPrepareAwardBoards(userId, board.unitId, tx)))) {
+      throw new UnitManagementError("Not authorized to archive this Board.");
+    }
+    return tx.awardBoard.update({
+      where: { id: boardId },
+      data: { status: "ARCHIVED" },
     });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
@@ -1360,6 +1513,7 @@ export async function finalizeAwardBoard(
     const board = await tx.awardBoard.findUnique({
       where: { id: boardId },
       include: {
+        createdBy: { select: { id: true } },
         entries: {
           include: {
             award: true,
@@ -1370,9 +1524,16 @@ export async function finalizeAwardBoard(
     });
     if (!board) throw new UnitManagementError("Award Board not found.");
     if (board.status === "FINALIZED") throw new UnitManagementError("Award Board is already finalized.");
-    if (board.status !== "CONFIRMED") throw new UnitManagementError("Confirm the Award Board before finalization.");
-    if (!(await canGrantAwards(userId, board.unitId, tx))) {
-      throw new UnitManagementError("AWARD_GRANT permission is required to finalize Award Boards.");
+    if (board.status !== "DRAFT"
+      && board.status !== "SUBMITTED"
+      && board.status !== "CONFIRMED") {
+      throw new UnitManagementError("Submit the Award Board before finalization.");
+    }
+    if (!(await canManageAwards(userId, board.unitId, tx))) {
+      throw new UnitManagementError("MANAGE_AWARDS permission is required to finalize Award Boards.");
+    }
+    if (board.status === "DRAFT" && board.createdBy.id !== userId) {
+      throw new UnitManagementError("Only the board creator may finalize their own draft.");
     }
     if (board.entries.length === 0) throw new UnitManagementError("Add at least one recipient before finalization.");
 
@@ -1486,6 +1647,8 @@ export async function finalizeAwardBoard(
       where: { id: boardId },
       data: {
         status: "FINALIZED",
+        reviewedByUserId: userId,
+        reviewedAt: new Date(),
         finalizedByUserId: userId,
         finalizedAt: new Date(),
       },
@@ -1509,7 +1672,7 @@ export async function archiveAward(
     if (!award) throw new UnitManagementError("Award not found.");
     const unitId = award.issuingUnitId ?? award.rootUnitId;
     if (!(await canManageRootAwardCatalog(userId, unitId, tx))) {
-      throw new UnitManagementError("AWARD_CREATION permission is required to archive Awards.");
+      throw new UnitManagementError("MANAGE_AWARDS permission is required to archive Awards.");
     }
     return tx.awardDefinition.update({
       where: { id: awardId },
@@ -1534,7 +1697,7 @@ export async function reactivateAward(
     if (!award) throw new UnitManagementError("Award not found.");
     const unitId = award.issuingUnitId ?? award.rootUnitId;
     if (!(await canManageRootAwardCatalog(userId, unitId, tx))) {
-      throw new UnitManagementError("AWARD_CREATION permission is required to reactivate Awards.");
+      throw new UnitManagementError("MANAGE_AWARDS permission is required to reactivate Awards.");
     }
     const issuingUnit = await tx.unit.findUnique({
       where: { id: unitId },

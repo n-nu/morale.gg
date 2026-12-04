@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { getAuthenticatedUserId } from "@/lib/website-admin";
 import {
   archiveAwardAction,
+  archiveAwardBoardAction,
   confirmAwardBoardAction,
   createAwardAction,
   createAwardBoardAction,
@@ -16,6 +17,7 @@ import {
   permanentlyDeleteAwardVariantAction,
   reactivateAwardAction,
   saveAwardBoardEntryAction,
+  returnAwardBoardForRevisionAction,
   updateAwardAction,
   updateAwardCategoryAction,
   updateAwardVariantAction,
@@ -26,8 +28,13 @@ import {
   listAwardCategories,
   listAwardRecipients,
   listRootAwards,
+  listAwardBoardOptions,
 } from "@/modules/units/server/awards";
-import { canManageRootAwardCatalog, canGrantAwards } from "@/modules/units/server/authorization";
+import {
+  canManageRootAwardCatalog,
+  canManageAwards,
+  canPrepareAwardBoards,
+} from "@/modules/units/server/authorization";
 import { getUnitManagementData } from "@/modules/units/server/queries";
 
 export const dynamic = "force-dynamic";
@@ -58,19 +65,23 @@ export default async function AwardsDashboard({
   const unit = await getUnitManagementData(unitId);
   if (!unit?.rootUnitId) notFound();
   const rootUnitId = unit.rootUnitId;
-  const [canCreate, canGrant] = await Promise.all([
+  const [canCreate, canGrant, canBoard] = await Promise.all([
     canManageRootAwardCatalog(userId, rootUnitId),
-    canGrantAwards(userId, unitId),
+    canManageAwards(userId, unitId),
+    canPrepareAwardBoards(userId, unitId),
   ]);
-  if (!canCreate && !canGrant) notFound();
+  if (!canCreate && !canGrant && !canBoard) notFound();
 
-  const [categories, playerAwards, unitAwards, boards] = await Promise.all([
+  const [categories, playerAwards, unitAwards, boardOptions, boards] = await Promise.all([
     canCreate ? listAwardCategories(rootUnitId) : Promise.resolve([]),
     canCreate ? listRootAwards(rootUnitId, "PLAYER") : Promise.resolve([]),
     canCreate ? listRootAwards(rootUnitId, "UNIT") : Promise.resolve([]),
-    canGrant ? listAwardBoards(rootUnitId) : Promise.resolve([]),
+    canGrant || canBoard ? listAwardBoardOptions(unitId) : Promise.resolve([]),
+    canGrant || canBoard ? listAwardBoards(unitId) : Promise.resolve([]),
   ]);
-  const families = [...playerAwards, ...unitAwards];
+  const families = canCreate
+    ? [...playerAwards, ...unitAwards]
+    : boardOptions;
   const selectedFamilyId =
     query.family && families.some((family) => family.id === query.family)
       ? query.family
@@ -102,7 +113,8 @@ export default async function AwardsDashboard({
   const playerFamilies = visibleFamilies.filter((family) => family.category === "PLAYER");
   const unitFamilies = visibleFamilies.filter((family) => family.category === "UNIT");
   const finalizedBoards = boards.filter((board) => board.status === "FINALIZED");
-  const draftBoards = boards.filter((board) => board.status !== "FINALIZED");
+  const draftBoards = boards.filter((board) => board.status === "DRAFT" || board.status === "CONFIRMED");
+  const submittedBoards = boards.filter((board) => board.status === "SUBMITTED");
 
   return (
     <main className="units-management-shell award-dashboard">
@@ -133,7 +145,7 @@ export default async function AwardsDashboard({
           {canCreate ? (
             <li><Link href={`?view=awards`} aria-current={view === "awards" ? "page" : undefined}>Manage Awards</Link></li>
           ) : null}
-          {canGrant ? (
+          {canGrant || canBoard ? (
             <li><Link href={`?view=boards`} aria-current={view === "boards" ? "page" : undefined}>Award Boards</Link></li>
           ) : null}
           <li><Link href={`?view=recipients`} aria-current={view === "recipients" ? "page" : undefined}>Recipients</Link></li>
@@ -366,7 +378,7 @@ export default async function AwardsDashboard({
         </section>
       ) : null}
 
-      {view === "boards" && canGrant ? (
+      {view === "boards" && (canGrant || canBoard) ? (
         <section className="award-dashboard-section" aria-labelledby="grant-awards-heading">
           <div className="award-section-heading">
             <div>
@@ -382,6 +394,60 @@ export default async function AwardsDashboard({
               <button className="units-management-button" type="submit">New Award Board</button>
             </form>
           </div>
+
+          {submittedBoards.length > 0 ? (
+            <div className="award-board-list" aria-label="Submitted Award Boards">
+              {submittedBoards.map((board) => (
+                <article key={board.id} className="award-board-card">
+                  <div className="award-board-heading">
+                    <div>
+                      <h3>{board.name}</h3>
+                      <p>{board.entries.length} proposed awards · Submitted for consideration</p>
+                    </div>
+                    <span className="award-status confirmed">Submitted</span>
+                  </div>
+                  {board.entries.length ? (
+                    <table className="award-table">
+                      <thead><tr><th>Recipient</th><th>Award</th><th>Variant</th><th>Quantity</th></tr></thead>
+                      <tbody>
+                        {board.entries.map((entry) => (
+                          <tr key={entry.id}>
+                            <td>{entry.player?.name ?? entry.recipientUnit?.name ?? "Recipient"}</td>
+                            <td>{entry.award.name}</td>
+                            <td>{entry.variant.name}</td>
+                            <td>{entry.quantity}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : null}
+                  {canGrant ? (
+                    <div className="award-board-actions">
+                      <form action={archiveAwardBoardAction}>
+                        <input type="hidden" name="unitId" value={unitId} />
+                        <input type="hidden" name="boardId" value={board.id} />
+                        <button className="units-management-button" type="submit">Archive Board</button>
+                      </form>
+                      <form action={returnAwardBoardForRevisionAction}>
+                        <input type="hidden" name="unitId" value={unitId} />
+                        <input type="hidden" name="boardId" value={board.id} />
+                        <label>
+                          <span className="sr-only">Revision reason</span>
+                          <input className="units-management-input" name="reason" placeholder="Revision reason" />
+                        </label>
+                        <button className="units-management-button" type="submit">Return for Revision</button>
+                      </form>
+                      <form action={finalizeAwardBoardAction}>
+                        <input type="hidden" name="unitId" value={unitId} />
+                        <input type="hidden" name="boardId" value={board.id} />
+                        <button className="units-management-danger-button" type="submit">Award Medals</button>
+                      </form>
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          ) : null}
 
           {draftBoards.length === 0 ? (
             <p className="units-management-empty">No draft boards. Create a board to start assigning Awards.</p>
@@ -425,6 +491,9 @@ export default async function AwardsDashboard({
                         <input type="checkbox" name="exclusiveReplacement" value="true" />
                         Replace an existing variant
                       </label>
+                      <label className="units-management-label">Recommendation citation
+                        <input className="units-management-input" name="recommendationCitation" />
+                      </label>
                       <button className="units-management-button" type="submit">Add to board</button>
                     </form>
                   ) : null}
@@ -447,11 +516,20 @@ export default async function AwardsDashboard({
 
                   <div className="award-board-actions">
                     {board.status === "DRAFT" ? (
-                      <form action={confirmAwardBoardAction}>
-                        <input type="hidden" name="unitId" value={unitId} />
-                        <input type="hidden" name="boardId" value={board.id} />
-                        <button className="units-management-button" type="submit">Save Draft</button>
-                      </form>
+                      <>
+                        <form action={confirmAwardBoardAction}>
+                          <input type="hidden" name="unitId" value={unitId} />
+                          <input type="hidden" name="boardId" value={board.id} />
+                          <button className="units-management-button" type="submit">Submit for Review</button>
+                        </form>
+                        {canGrant ? (
+                          <form action={finalizeAwardBoardAction}>
+                            <input type="hidden" name="unitId" value={unitId} />
+                            <input type="hidden" name="boardId" value={board.id} />
+                            <button className="units-management-danger-button" type="submit">Award Medals</button>
+                          </form>
+                        ) : null}
+                      </>
                     ) : null}
                     {board.status === "CONFIRMED" ? (
                       <form action={finalizeAwardBoardAction}>

@@ -9,13 +9,13 @@ presentation without exposing private grant metadata.
 
 ## Permissions
 
-- `AWARD_CREATION` manages Award definitions, categories, variants, precedence,
-  and archive/reactivation.
-- `AWARD_GRANT` authorizes distribution through direct grant paths and
-  persistent Award Boards.
-- `AWARD_REVOCATION` authorizes issuance-controlled instance revocation.
-- Existing `MANAGE_AWARDS` scopes are backfilled into explicit creation, grant,
-  and revocation grants during migration. Future assignments remain separate.
+- `MANAGE_AWARDS` is comprehensive: it manages Award definitions and
+  distribution, finalizes boards, revokes instances, and includes board preparation.
+- `AWARD_BOARD` allows draft and submitted-board preparation only. It does not
+  grant, finalize, revoke, edit definitions, or permanently delete.
+- `AWARD_CREATION`, `AWARD_GRANT`, and `AWARD_REVOCATION` are deprecated
+  legacy values. They remain in the enum for migration compatibility but provide
+  no independent active authorization and are not assignable.
 - A RootUnit Commander retains existing owner-level catalog and deletion
   authority; owner status does not bypass award policy or cross-Nation isolation.
 

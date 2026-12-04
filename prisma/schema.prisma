@@ -30,6 +30,8 @@ model User {
   communityAdministratorActions CommunityModerationAction[] @relation("ModerationActor")
   moderationRegistryEntries PlayerModerationRegistryEntry[]
   createdAwardBoards AwardBoard[] @relation("AwardBoardCreator")
+  submittedAwardBoards AwardBoard[] @relation("AwardBoardSubmitter")
+  reviewedAwardBoards AwardBoard[] @relation("AwardBoardReviewer")
   finalizedAwardBoards AwardBoard[] @relation("AwardBoardFinalizer")
 }
 
@@ -548,8 +550,10 @@ enum AwardPossessionPolicy {
 
 enum AwardBoardStatus {
   DRAFT
+  SUBMITTED
   CONFIRMED
   FINALIZED
+  ARCHIVED
 }
 
 model AwardOrganizationCategory {
@@ -664,12 +668,19 @@ model AwardBoard {
   name        String
   status      AwardBoardStatus @default(DRAFT)
   createdByUserId String
+  submittedByUserId String?
+  submittedAt DateTime?
+  reviewedByUserId String?
+  reviewedAt DateTime?
+  revisionReason String?
   finalizedByUserId String?
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
   finalizedAt DateTime?
   unit        Unit             @relation("AwardBoardUnit", fields: [unitId], references: [id], onDelete: Restrict)
   createdBy   User             @relation("AwardBoardCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  submittedBy User?            @relation("AwardBoardSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  reviewedBy  User?            @relation("AwardBoardReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
   finalizedBy User?            @relation("AwardBoardFinalizer", fields: [finalizedByUserId], references: [id], onDelete: Restrict)
   entries     AwardBoardEntry[]
 
@@ -686,6 +697,7 @@ model AwardBoardEntry {
   variantId   String
   quantity    Int      @default(1)
   exclusiveReplacement Boolean @default(false)
+  recommendationCitation String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   board       AwardBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
@@ -843,6 +855,7 @@ model CommunityModerationAction {
 enum Permission {
   MANAGE_UNIT
   MANAGE_AWARDS
+  AWARD_BOARD
   AWARD_CREATION
   AWARD_GRANT
   AWARD_REVOCATION

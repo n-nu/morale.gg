@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { UnitManagementError } from "../validation";
 import {
   archiveAward,
+  archiveAwardBoard,
   confirmAwardBoard,
   createAwardBoard,
   finalizeAwardBoard,
@@ -24,6 +25,7 @@ import {
   removePlayerAward,
   removeUnitAward,
   revokeAwardGrantInstance,
+  returnAwardBoardForRevision,
   saveAwardBoardEntry,
   updateAwardCategory,
   updateAwardVariant,
@@ -383,13 +385,26 @@ export async function saveAwardBoardEntryAction(data: FormData): Promise<void> {
       variantId: value(data, "variantId"),
       quantity: value(data, "quantity"),
       exclusiveReplacement: value(data, "exclusiveReplacement") === "true",
+      recommendationCitation: value(data, "recommendationCitation"),
     }));
 }
 
 export async function confirmAwardBoardAction(data: FormData): Promise<void> {
   const unitId = value(data, "unitId");
-  await runUnitAction(unitId, "Award Board confirmed.", () =>
+  await runUnitAction(unitId, "Award Board submitted for review.", () =>
     confirmAwardBoard(value(data, "boardId")));
+}
+
+export async function returnAwardBoardForRevisionAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award Board returned for revision.", () =>
+    returnAwardBoardForRevision(value(data, "boardId"), value(data, "reason")));
+}
+
+export async function archiveAwardBoardAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award Board archived.", () =>
+    archiveAwardBoard(value(data, "boardId")));
 }
 
 export async function finalizeAwardBoardAction(data: FormData): Promise<void> {
