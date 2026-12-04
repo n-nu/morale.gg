@@ -11,7 +11,7 @@ import {
   previewAuditPlayersAction,
   submitAuditAction,
 } from "@/modules/audits/server/actions";
-import { getAuditForAtomicUnit } from "@/modules/audits/server/reads";
+import { getAuditForAtomicUnit, getAuditStatDefinitionsForAtomicUnit } from "@/modules/audits/server/reads";
 import { getPlayerIdentityPresentationBatch } from "@/modules/players/server/queries";
 import { PlayerIdentity } from "@/modules/players/components/player-identity";
 import { playerIdentityLabel } from "@/modules/players/identity";
@@ -47,6 +47,14 @@ export default async function AuditsPage({
       atomicUnit.id,
       await getAuditForAtomicUnit(atomicUnit.id, viewerUserId),
     ] as const),
+  );
+  const statDefinitionsByAtomicUnit = new Map(
+    await Promise.all(
+      atomicUnits.map(async (atomicUnit) => [
+        atomicUnit.id,
+        await getAuditStatDefinitionsForAtomicUnit(atomicUnit.id),
+      ] as const),
+    ),
   );
   const identityRows = await getPlayerIdentityPresentationBatch(
     rawAuditViews.flatMap(([, audit]) => audit?.lifecycle === "FINAL"
@@ -138,6 +146,7 @@ export default async function AuditsPage({
                                         auditId={audit.id}
                                         submitAction={submitAuditAction}
                                         previewAction={previewAuditPlayersAction}
+                                        statDefinitions={statDefinitionsByAtomicUnit.get(atomicUnit.id) ?? []}
                                       />
                                     </div>
                                   );
@@ -153,6 +162,28 @@ export default async function AuditsPage({
                                       <span>Flag losses: {audit.flagLosses}</span>
                                       <span>Players: {audit.results.length}</span>
                                     </div>
+                                    {audit.statValues.length > 0 ? (
+                                      <div className="mt-4 overflow-x-auto rounded border border-edge">
+                                        <table className="w-full min-w-[620px] text-left text-sm">
+                                          <thead className="bg-surface-2 text-xs uppercase text-muted">
+                                            <tr>
+                                              {[...new Map(audit.statValues.map((entry) => [entry.statDefinitionId, entry])).values()].map((entry) => (
+                                                <th key={entry.statDefinitionId} className="px-3 py-2 text-center">{entry.label}</th>
+                                              ))}
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            <tr className="border-t border-edge">
+                                              {[...new Map(audit.statValues.map((entry) => [entry.statDefinitionId, entry])).values()].map((entry) => (
+                                                <td key={entry.statDefinitionId} className="px-3 py-2 text-center">
+                                                  {entry.value}
+                                                </td>
+                                              ))}
+                                            </tr>
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    ) : null}
                                     <div className="mt-4 overflow-x-auto rounded border border-edge">
                                       <table className="w-full text-left text-sm">
                                         <thead className="bg-surface-2 text-xs uppercase text-muted"><tr><th className="px-3 py-2">Player</th><th className="px-3 py-2">K</th><th className="px-3 py-2">D</th><th className="px-3 py-2">A</th></tr></thead>

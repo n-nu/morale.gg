@@ -1,4 +1,5 @@
 import { PageShell } from "@/app/presentation";
+import "../units/units.css";
 
 export const metadata = { title: "Players | morale.gg" };
 

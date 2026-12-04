@@ -23,6 +23,11 @@ export type AuditRoleInput = {
   role: "COMMANDER" | "FLAG_BEARER";
 };
 
+export type AuditStatValueInput = {
+  statDefinitionId: string;
+  value: number;
+};
+
 export type AuditSubmissionInput = {
   rawData: string;
   unitType: "REGULAR" | "RIFLES" | "CAVALRY" | "ARTILLERY";
@@ -31,6 +36,7 @@ export type AuditSubmissionInput = {
   flagLosses: number;
   stars: number;
   roles: AuditRoleInput[];
+  statValues?: AuditStatValueInput[];
 };
 
 export type AuditDraftInput = {
@@ -43,6 +49,7 @@ type AuditTransaction = {
   audit: typeof prisma.audit;
   auditPlayerResult: typeof prisma.auditPlayerResult;
   auditRoleAssignment: typeof prisma.auditRoleAssignment;
+  auditStatValue?: typeof prisma.auditStatValue;
   atomicEventUnit?: typeof prisma.atomicEventUnit;
 };
 
@@ -254,7 +261,15 @@ export async function submitAudit(
         select: {
           auditUnitType: true,
           eventParticipation: {
-            select: { unitId: true, status: true },
+            select: {
+              unitId: true,
+              status: true,
+              event: {
+                select: {
+                  gameVersionId: true,
+                },
+              },
+            },
           },
         },
       },
@@ -284,6 +299,44 @@ export async function submitAudit(
   const { roleAssignments } = validateFinalSubmission(input.submission, rows);
   if (audit.atomicEventUnit.auditUnitType != null && audit.atomicEventUnit.auditUnitType !== input.submission.unitType.toUpperCase()) {
     throw new AuditSubmissionError("Audit Unit type must match the Event battlefield configuration.");
+  }
+
+  const gameVersionId = audit.gameVersionId ||
+    audit.atomicEventUnit.eventParticipation.event?.gameVersionId;
+  let definitions: Array<{ id: string; key: string }> = [];
+  if (gameVersionId && prisma.gameStatDefinition) {
+    definitions = await prisma.gameStatDefinition.findMany({
+      where: { gameVersionId, active: true },
+      select: { id: true, key: true },
+      orderBy: { sortOrder: "asc" },
+    });
+  }
+  const statValues = input.submission.statValues ?? [];
+  if (definitions.length > 0) {
+    const definitionById = new Map(definitions.map((definition) => [definition.id, definition]));
+    const seen = new Set<string>();
+    for (const entry of statValues) {
+      const definition = definitionById.get(entry.statDefinitionId);
+      if (!definition) {
+        throw new AuditSubmissionError("Audit stat values must use definitions from the Event's Game Update.");
+      }
+      normalizeInteger(entry.value, definition.key);
+      if (!Number.isSafeInteger(entry.value) || entry.value > 2147483647) {
+        throw new AuditSubmissionError(`${definition.key} must fit the existing database integer range.`);
+      }
+      if (seen.has(entry.statDefinitionId)) {
+        throw new AuditSubmissionError("Duplicate Audit stat values are not allowed.");
+      }
+      seen.add(entry.statDefinitionId);
+    }
+    const missing = definitions.filter((definition) => !seen.has(definition.id));
+    if (missing.length > 0) {
+      throw new AuditSubmissionError(
+        `Missing required Audit statistic${missing.length === 1 ? "" : "s"}: ${missing.map((definition) => definition.key).join(", ")}.`,
+      );
+    }
+  } else if (statValues.length > 0) {
+    throw new AuditSubmissionError("This Game Update has no dynamic scoreboard definitions.");
   }
 
   const playerIds = [...new Set(rows.map((row) => row.playerId))];
@@ -330,6 +383,19 @@ export async function submitAudit(
 
     await tx.auditPlayerResult.createMany({ data: results });
     await tx.auditRoleAssignment.createMany({ data: roleData });
+    if (statValues.length > 0) {
+      if (!tx.auditStatValue) {
+        throw new AuditSubmissionError("Dynamic Audit statistics are unavailable.");
+      }
+      await tx.auditStatValue.createMany({
+        data: statValues.map((entry) => ({
+          auditId,
+          gameVersionId,
+          statDefinitionId: entry.statDefinitionId,
+          value: entry.value,
+        })),
+      });
+    }
 
     const finalAudit = await tx.audit.update({
       where: { id: auditId },

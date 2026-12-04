@@ -15,7 +15,7 @@ is in this repository.
 
 Before demo day, the Staging owner must:
 
-1. Create a purpose-labeled temporary grant at `/staging-admin` with a
+1. Create a purpose-labeled temporary grant at `/admin/staging` with a
    short expiry and a suitable redemption limit. Copy the code once and send it
    privately to the TA. Do not commit or screenshot the code.
 2. Confirm one Google-authenticated Staging owner/admin and, if demonstrating

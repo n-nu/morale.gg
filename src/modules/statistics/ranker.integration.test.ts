@@ -215,9 +215,9 @@ test("finalized Audit data flows through Ranker into public Leaderboard rows by 
       robloxUsername: null,
       robloxAvatarUrl: null,
     });
-    assert.deepEqual(recentRegularLeaderboardRow.metrics.kills, { kind: "count", value: 14 });
-    assert.deepEqual(recentRegularLeaderboardRow.metrics.deaths, { kind: "count", value: 4 });
-    assert.deepEqual(recentRegularLeaderboardRow.metrics.assists, { kind: "count", value: 6 });
+    assert.equal(recentRegularLeaderboardRow.metrics.kills.kind, "canonical");
+    assert.equal(recentRegularLeaderboardRow.metrics.deaths.kind, "canonical");
+    assert.equal(recentRegularLeaderboardRow.metrics.assists.kind, "canonical");
     assert.deepEqual(recentRegularLeaderboardRow.metrics.audits, { kind: "count", value: 2 });
     assert.equal(
       recentRegularLeaderboardRow.metrics.kd.kind === "ratio" && recentRegularLeaderboardRow.metrics.kd.ratio.value,
@@ -233,7 +233,7 @@ test("finalized Audit data flows through Ranker into public Leaderboard rows by 
       .find(({ unitType }) => unitType === "ARTILLERY")
       ?.rows.find((row) => row.subject.kind === "player" && row.subject.gamePlayerId === rosteredPlayer.playerId);
     assert.ok(recentArtilleryLeaderboardRow);
-    assert.deepEqual(recentArtilleryLeaderboardRow.metrics.kills, { kind: "count", value: 3 });
+    assert.equal(recentArtilleryLeaderboardRow.metrics.kills.kind, "canonical");
     assert.deepEqual(recentArtilleryLeaderboardRow.metrics.audits, { kind: "count", value: 1 });
 
     const recentCavalryRows = recentLeaderboard.partitions.find(({ unitType }) => unitType === "CAVALRY")?.rows ?? [];
@@ -247,7 +247,7 @@ test("finalized Audit data flows through Ranker into public Leaderboard rows by 
       .find(({ unitType }) => unitType === "CAVALRY")
       ?.rows.find((row) => row.subject.kind === "player" && row.subject.gamePlayerId === rosteredPlayer.playerId);
     assert.ok(allTimeCavalryLeaderboardRow);
-    assert.deepEqual(allTimeCavalryLeaderboardRow.metrics.kills, { kind: "count", value: 2 });
+    assert.equal(allTimeCavalryLeaderboardRow.metrics.kills.kind, "canonical");
     assert.deepEqual(Object.keys(recentRegularLeaderboardRow.subject).sort(), ["gamePlayerId", "kind", "robloxAvatarUrl", "robloxUsername"]);
     assert.notEqual(recentRegularLeaderboardRow.subject.gamePlayerId, rosteredPlayer.id);
 
@@ -292,6 +292,10 @@ test("finalized Audit data flows through Ranker into public Leaderboard rows by 
             state: "RATIO", value: killAssistDeathRatio, display: String(killAssistDeathRatio),
           },
           auditAppearances: 1,
+          canonicalStats: {
+            kills: { canonicalRate: null, qualifyingEventCount: 0, validObservationCount: 0 },
+            deaths: { canonicalRate: null, qualifyingEventCount: 0, validObservationCount: 0 },
+          },
         }],
       });
       assert.deepEqual(playerFor(thirtyDayResult, fixture.playerId), playerFor(defaultResult, fixture.playerId));

@@ -7,6 +7,7 @@ import {
   canCreateEvent,
   canDeleteUnit,
   canManageAwards,
+  canPrepareAwardBoards,
   canManageRootAwardCatalog,
   canManageRootSettings,
   canManageAuthorizedUsers,
@@ -32,7 +33,7 @@ type Snapshot = {
   grants: Array<{
     id: string;
     authorizedUserMembershipId: string;
-    permission: "MANAGE_UNIT" | "MANAGE_AWARDS" | "MANAGE_STRUCTURE" | "MANAGE_ROSTER" | "MANAGE_EVENTS" | "MANAGE_AUTHORIZED_USERS";
+    permission: "MANAGE_UNIT" | "MANAGE_AWARDS" | "AWARD_BOARD" | "MANAGE_STRUCTURE" | "MANAGE_ROSTER" | "MANAGE_EVENTS" | "MANAGE_AUTHORIZED_USERS";
     scope: "SELF" | "SELF_AND_CHILDREN" | "SELF_AND_DESCENDANTS" | null;
     delegatedFromGrantId: string | null;
     revokedAt: Date | null;
@@ -228,6 +229,20 @@ test("MANAGE_AWARDS uses hierarchy scopes and full RootUnit scope for catalog ed
   assert.equal(await canManageAwards(actor, rootA), false);
   assert.equal(await canManageRootAwardCatalog(actor, rootA), false);
   assert.equal(await canManageRootAwardCatalog(commander, rootA), true);
+});
+
+test("AWARD_BOARD prepares only recommendations and does not grant management authority", async () => {
+  const snapshot = baseSnapshot();
+  addGrant(snapshot, {
+    id: "board-authority",
+    permission: "AWARD_BOARD",
+    scope: "SELF_AND_DESCENDANTS",
+  });
+  installSnapshot(snapshot);
+  assert.equal(await canPrepareAwardBoards(actor, rootA), true);
+  assert.equal(await canPrepareAwardBoards(actor, grandchild), true);
+  assert.equal(await canManageAwards(actor, grandchild), false);
+  assert.equal(await canManageRootAwardCatalog(actor, rootA), false);
 });
 
 test("structural workflows authorize their operation territory separately", async () => {

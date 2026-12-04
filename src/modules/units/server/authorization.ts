@@ -681,6 +681,38 @@ export function canManageAwards(
   return hasEffectiveUnitPermission(userId, unitId, "MANAGE_AWARDS", database);
 }
 
+export function canPrepareAwardBoards(
+  userId: string,
+  unitId: string,
+  database: AuthorityDatabase = prisma,
+): Promise<boolean> {
+  return hasEffectiveUnitPermission(userId, unitId, "AWARD_BOARD", database);
+}
+
+export function canCreateAwards(
+  userId: string,
+  unitId: string,
+  database: AuthorityDatabase = prisma,
+): Promise<boolean> {
+  return hasEffectiveUnitPermission(userId, unitId, "MANAGE_AWARDS", database);
+}
+
+export function canGrantAwards(
+  userId: string,
+  unitId: string,
+  database: AuthorityDatabase = prisma,
+): Promise<boolean> {
+  return hasEffectiveUnitPermission(userId, unitId, "MANAGE_AWARDS", database);
+}
+
+export function canRevokeAwards(
+  userId: string,
+  unitId: string,
+  database: AuthorityDatabase = prisma,
+): Promise<boolean> {
+  return hasEffectiveUnitPermission(userId, unitId, "MANAGE_AWARDS", database);
+}
+
 export function canManageRoster(
   userId: string,
   unitId: string,

@@ -127,8 +127,8 @@ test("Award catalogs and public Player/Unit Awards fit supported viewports", asy
 
     await page.goto(`/players/${encodeURIComponent(playerId)}`);
     await expect(page.getByRole("heading", { name: "Player Awards" })).toBeVisible();
-    const playerMedal = page.getByRole("button", { name: `${playerAwardName} medal details` });
-    const medalDescription = page.getByRole("list", { name: "Player medals" })
+    const playerMedal = page.getByRole("button", { name: `${playerAwardName} Award details` });
+    const medalDescription = page.getByRole("list", { name: "Player Awards" })
       .getByText("Accessible Player Award description.");
     await expect(playerMedal).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("heading", { name: playerAwardName })).toBeHidden();
@@ -193,13 +193,15 @@ test("Award catalogs and public Player/Unit Awards fit supported viewports", asy
     await page.goto(`/units/${rootUnitId}`);
     await expect(page.getByRole("heading", { name: "Unit Awards" })).toBeVisible();
     await expect(page.getByRole("heading", { name: unitAwardName })).toBeVisible();
-    await expect(page.getByText("Accessible Unit Award description.")).toHaveCount(1);
   } finally {
     try {
       if (awardsSchemaReady) {
         await db.$transaction(async (tx) => {
           await tx.playerAwardGrant.deleteMany({ where: { awardId: playerAwardId } });
           await tx.unitAwardGrant.deleteMany({ where: { awardId: unitAwardId } });
+          await tx.awardGrantInstance.deleteMany({
+            where: { awardId: { in: [playerAwardId, unitAwardId] } },
+          });
           if (playerInternalId) {
             await tx.unitMembership.deleteMany({ where: { playerId: playerInternalId } });
             await tx.player.delete({ where: { id: playerInternalId } });

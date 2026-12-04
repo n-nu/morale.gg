@@ -5,6 +5,7 @@ import { auth, signOut } from "@/auth";
 import { isDevSignInEnabled } from "@/lib/dev-sign-in";
 
 import { AuthNavView, hasAuthenticatedUser } from "./auth-nav-view";
+import { PresenceHeartbeat } from "./presence-heartbeat";
 
 export async function signOutAction(): Promise<void> {
   "use server";
@@ -17,10 +18,13 @@ export async function signOutAction(): Promise<void> {
 export async function AuthNav() {
   const session = await auth();
   return (
-    <AuthNavView
-      signedIn={hasAuthenticatedUser(session)}
-      signOutAction={signOutAction}
-      devSignInHref={isDevSignInEnabled() ? "/dev/sign-in" : undefined}
-    />
+    <>
+      {hasAuthenticatedUser(session) && <PresenceHeartbeat />}
+      <AuthNavView
+        signedIn={hasAuthenticatedUser(session)}
+        signOutAction={signOutAction}
+        devSignInHref={isDevSignInEnabled() ? "/dev/sign-in" : undefined}
+      />
+    </>
   );
 }

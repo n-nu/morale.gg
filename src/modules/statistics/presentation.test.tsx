@@ -38,7 +38,7 @@ test("unit-type labels remain explicit and distinct", () => {
 test("window parsing respects the approved defaults and values", () => {
   assert.equal(parseStatisticsWindow("14d"), "14d");
   assert.equal(parseStatisticsWindow("30d"), "30d");
-  assert.equal(parseStatisticsWindow("all-time"), "all-time");
+  assert.equal(parseStatisticsWindow("all-time"), "entire-update");
   assert.equal(parseStatisticsWindow(undefined), "14d");
   assert.equal(resolveStatisticsWindow({ get: () => "30d" }), "30d");
 });

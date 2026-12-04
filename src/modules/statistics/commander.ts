@@ -9,12 +9,14 @@ import {
 import { getCanonicalEventTimes } from "@/modules/events/server/statistics-source";
 
 import { deriveRatio, type RatioMetric } from "./ratios";
+import { resolvePublicGameVersion } from "@/modules/game-versions/server";
 import {
   DEFAULT_STATISTICS_WINDOW,
   getStatisticsWindowRange,
   isEventTimeInStatisticsWindow,
   type StatisticsWindow,
 } from "./windows";
+import { aggregateCanonicalFixedStat } from "./canonical-rate";
 
 type RawTotals = {
   kills: number;
@@ -30,10 +32,12 @@ type RawTotals = {
 export type CommanderUnitStatistics = {
   unitType: AuditUnitType;
   battlesCommanded: number;
+  distinctEvents?: number;
   totals: Omit<RawTotals, "playerCount">;
   killDeathRatio: RatioMetric;
   averagesPerBattle: RawTotals;
   averageKillDeathRatio: RatioMetric;
+  canonicalStats?: Record<string, { canonicalRate: number | null; qualifyingEventCount: number; validObservationCount: number }>;
 };
 
 export type CommanderPlayerStatistics = {
@@ -67,13 +71,14 @@ function addObservationTotals(totals: RawTotals, observation: {
 export function buildCommanderPlayerStatistics(
   observations: readonly EffectiveFinalizedAuditObservation[],
 ): CommanderPlayerStatistics[] {
-  const aggregates = new Map<string, Map<AuditUnitType, { battles: number; totals: RawTotals }>>();
+  const aggregates = new Map<string, Map<AuditUnitType, { battles: number; eventIds: Set<string>; totals: RawTotals }>>();
 
   for (const observation of observations) {
     if (observation.commanderGamePlayerId === null || observation.unitType === null) continue;
     const byType = aggregates.get(observation.commanderGamePlayerId) ?? new Map();
-    const aggregate = byType.get(observation.unitType) ?? { battles: 0, totals: emptyTotals() };
+    const aggregate = byType.get(observation.unitType) ?? { battles: 0, eventIds: new Set<string>(), totals: emptyTotals() };
     aggregate.battles += 1;
+    aggregate.eventIds.add(observation.eventId);
     addObservationTotals(aggregate.totals, observation);
     byType.set(observation.unitType, aggregate);
     aggregates.set(observation.commanderGamePlayerId, byType);
@@ -97,6 +102,7 @@ export function buildCommanderPlayerStatistics(
       return {
         unitType,
         battlesCommanded: aggregate.battles,
+        distinctEvents: aggregate.eventIds.size,
         totals,
         killDeathRatio: deriveRatio(totals.kills, totals.deaths, "K"),
         averagesPerBattle,
@@ -109,13 +115,54 @@ export function buildCommanderPlayerStatistics(
 export async function getCommanderStatistics(
   window: StatisticsWindow = DEFAULT_STATISTICS_WINDOW,
   now: Date = new Date(),
+  gameVersionId?: string,
+  filters: { eventType?: string; unitType?: AuditUnitType | "ALL"; hideLowSamples?: boolean } = {},
 ): Promise<CommanderStatistics> {
-  const range = getStatisticsWindowRange(window, now);
-  const eventTimes = await getCanonicalEventTimes();
+  const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
+  if (gameVersionId && !version) return { window, players: [] };
+  const range = getStatisticsWindowRange(window, now, version ? {
+    start: version.startAt,
+    end: version.endAt,
+  } : undefined);
+  const eventTimes = await getCanonicalEventTimes(undefined, version?.id);
   const eventIds = eventTimes.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range)).map(({ eventId }) => eventId);
-  const source = await getEffectiveFinalizedAuditObservations(eventIds);
+  const source = await getEffectiveFinalizedAuditObservations(eventIds, version?.id);
+  const observations = source.observations.filter((observation) => {
+    if (filters.eventType && observation.eventType !== filters.eventType) return false;
+    if (filters.unitType && filters.unitType !== "ALL" && observation.unitType !== filters.unitType) return false;
+    return true;
+  });
+  let players = buildCommanderPlayerStatistics(observations);
+  for (const player of players) {
+    for (const stats of player.unitTypes) {
+      const companyObservations = observations.filter((observation) =>
+        observation.commanderGamePlayerId === player.gamePlayerId
+        && observation.unitType === stats.unitType,
+      );
+      stats.canonicalStats = {
+        kills: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          (observation.playerResults ?? []).map((result) => result.kills)),
+        tickets: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.tickets == null ? [] : [observation.unitResults.tickets]),
+        flagCaptures: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.flagCaptures == null ? [] : [observation.unitResults.flagCaptures]),
+        flagLosses: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.flagLosses == null ? [] : [observation.unitResults.flagLosses]),
+        stars: aggregateCanonicalFixedStat(companyObservations, (observation) =>
+          observation.unitResults?.stars == null ? [] : [observation.unitResults.stars]),
+      };
+    }
+  }
+  if (filters.hideLowSamples === true) {
+    players = players.map((player) => ({
+      ...player,
+      unitTypes: player.unitTypes.filter((stats) =>
+        stats.distinctEvents !== undefined && stats.distinctEvents >= 15,
+      ),
+    })).filter((player) => player.unitTypes.length > 0);
+  }
   return {
     window,
-    players: buildCommanderPlayerStatistics(source.observations),
+    players,
   };
 }

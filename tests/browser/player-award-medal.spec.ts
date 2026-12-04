@@ -54,15 +54,15 @@ test.afterEach(async () => {
   }
 });
 
-test("Player medals gain restrained depth without changing the gallery interaction", async ({ page, browser }) => {
+test("Player Awards gain restrained depth without changing the gallery interaction", async ({ page, browser }) => {
   test.skip(process.env.QA_PRODUCTION === "true", "Uses a temporary Player Award fixture in the isolated QA database.");
   await page.goto(`/players/${encodeURIComponent(playerId)}`);
 
-  const medals = page.getByRole("button", { name: /medal details/ });
+  const medals = page.getByRole("button", { name: /Award details/ });
   expect(await medals.count()).toBeGreaterThanOrEqual(2);
   const medal = medals.first();
   const adjacentMedal = medals.nth(1);
-  const medalSlots = page.getByRole("list", { name: "Player medals" }).locator(":scope > li");
+  const medalSlots = page.getByRole("list", { name: "Player Awards" }).locator(":scope > li");
   const frontFace = medal.locator(".player-award-medal__face");
 
   for (const width of [390, 768, 1024, 1440, 1920]) {
@@ -223,8 +223,8 @@ test("Player medals gain restrained depth without changing the gallery interacti
   try {
     const touchPage = await touchContext.newPage();
     await touchPage.goto(new URL(`/players/${encodeURIComponent(playerId)}`, page.url()).toString());
-    const touchMedal = touchPage.getByRole("button", { name: /medal details/ }).first();
-    const touchMedalName = (await touchMedal.getAttribute("aria-label"))?.replace(/ medal details$/, "");
+    const touchMedal = touchPage.getByRole("button", { name: /Award details/ }).first();
+    const touchMedalName = (await touchMedal.getAttribute("aria-label"))?.replace(/ Award details$/, "");
     if (!touchMedalName) throw new Error("The first touch Player medal has no accessible name.");
     const touchBounds = await touchMedal.boundingBox();
     if (!touchBounds) throw new Error("The first touch Player medal has no visible bounds.");

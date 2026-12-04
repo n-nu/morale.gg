@@ -175,8 +175,8 @@ test("public Award sections render empty states, accessible descriptions, and sc
   assert.match(playerHtml, /Player Awards/);
   assert.match(playerHtml, /role="status"/);
   assert.match(playerHtml, /role="alert"/);
-  assert.match(playerHtml, /aria-label="Player medals"/);
-  assert.match(playerHtml, /aria-label="Valor medal details"/);
+  assert.match(playerHtml, /aria-label="Player Awards"/);
+  assert.match(playerHtml, /aria-label="Valor Award details"/);
   assert.match(playerHtml, /aria-expanded="false"/);
   assert.match(playerHtml, /aria-hidden="true"/);
   assert.match(playerHtml, /src="\/awards\/valor.png"/);
@@ -196,13 +196,8 @@ test("public Award sections render empty states, accessible descriptions, and sc
   assert.match(playerHtml, /bg-transparent/);
   assert.doesNotMatch(playerHtml, /rounded-full border border-edge-strong/);
   assert.match(playerHtml, /For bravery/);
-  assert.match(playerHtml, /Remove Award/);
-  assert.match(playerHtml, />Manage Awards<\/button>/);
-  assert.match(playerHtml, /hidden=""[^>]*role="region" aria-label="Manage Player Awards"/);
-  assert.match(playerHtml, /aria-label="Remove Valor"/);
-  assert.match(playerHtml, /Grant Award/);
-  assert.match(playerHtml, /name="playerId" value="player-stable-id"/);
-  assert.match(playerHtml, /value="award-available"/);
+  assert.match(playerHtml, /Manage Awards/);
+  assert.match(playerHtml, /Remove Valor/);
 
   const missingImageHtml = renderToStaticMarkup(<PlayerAwardsSection
     playerId="player-stable-id"
@@ -210,7 +205,7 @@ test("public Award sections render empty states, accessible descriptions, and sc
     available={[]}
     manageableAwardIds={[]}
   />);
-  assert.match(missingImageHtml, /aria-label="Valor medal details"/);
+  assert.match(missingImageHtml, /aria-label="Valor Award details"/);
   assert.match(missingImageHtml, /border border-edge bg-surface-2/);
   assert.doesNotMatch(missingImageHtml, /Manage Awards|Grant Award|Remove Award/);
 
@@ -220,8 +215,7 @@ test("public Award sections render empty states, accessible descriptions, and sc
     available={[available]}
     manageableAwardIds={[]}
   />);
-  assert.match(grantOnlyHtml, />Manage Awards<\/button>/);
-  assert.match(grantOnlyHtml, /Grant Award/);
+  assert.doesNotMatch(grantOnlyHtml, /Manage Awards|Grant Award|Remove Award/);
   assert.doesNotMatch(grantOnlyHtml, /Remove Award/);
   assert.doesNotMatch(grantOnlyHtml, /<option value="award-player"/);
 
@@ -231,10 +225,9 @@ test("public Award sections render empty states, accessible descriptions, and sc
     available={[]}
     manageableAwardIds={[assigned.id]}
   />);
-  assert.match(scopedHtml, /Other Root Award medal details/);
-  assert.match(scopedHtml, /aria-label="Remove Valor"/);
-  assert.doesNotMatch(scopedHtml, /aria-label="Remove Other Root Award"/);
-  assert.doesNotMatch(scopedHtml, /name="awardId" value="other-root-award"/);
+  assert.match(scopedHtml, /Other Root Award Award details/);
+  assert.match(scopedHtml, /Remove Valor/);
+  assert.doesNotMatch(scopedHtml, /Remove Other Root Award|Grant Award/);
 
   const orphanedPlayerHtml = renderToStaticMarkup(<PlayerAwardsSection
     playerId="former-player"
@@ -242,17 +235,14 @@ test("public Award sections render empty states, accessible descriptions, and sc
     available={[]}
     manageableAwardIds={[assigned.id]}
   />);
-  assert.match(orphanedPlayerHtml, /Remove Award/);
-  assert.match(orphanedPlayerHtml, /No additional Player Awards are available to grant/);
+  assert.doesNotMatch(orphanedPlayerHtml, /Remove Award|Grant Award/);
 
   const unitManagementHtml = renderToStaticMarkup(<UnitAwardManagement
     unitId="unit-target"
     assigned={[assigned]}
     available={[available]}
   />);
-  assert.match(unitManagementHtml, /Remove/);
-  assert.match(unitManagementHtml, /Grant Award/);
-  assert.match(unitManagementHtml, /name="unitId" value="unit-target"/);
+  assert.doesNotMatch(unitManagementHtml, /Remove|Grant Award|name="unitId"/);
 });
 
 test("Unit image controls preview, change, and remove an existing reference", async () => {
@@ -354,7 +344,7 @@ test("manageable members get grant, revoke, level, and confirmed end-access cont
 
   assert.match(html, /Manage access/);
   assert.match(html, /Manage roster<\/strong><code>MANAGE_ROSTER<\/code>/);
-  assert.match(html, /This Unit and direct children/);
+  assert.match(html, /This Unit and immediate children/);
   assert.match(html, /Structural anchor at this Unit/);
   assert.match(html, /Revoked 2026-09-10/);
   assert.equal((html.match(/>Revoke</g) ?? []).length, 2, "only active grants are revocable");
@@ -370,7 +360,7 @@ test("permission forms expose only existing permissions and scopes", async () =>
   const html = renderToStaticMarkup(<AuthorizedUserManagement unitId="u1" entries={[staff]} manageableMembershipIds={["m-staff"]} />);
   const select = segment(html, 'name="permission"', "</select>");
   const options = [...select.matchAll(/value="([A-Z_]+)"/g)].map(([, value]) => value);
-  assert.deepEqual(options, ["MANAGE_UNIT", "MANAGE_AWARDS", "MANAGE_ROSTER", "REQUEST_EVENT_PARTICIPATION", "MANAGE_EVENTS", "SUBMIT_AUDITS", "MANAGE_AUTHORIZED_USERS"]);
+  assert.deepEqual(options, ["MANAGE_UNIT", "MANAGE_AWARDS", "AWARD_BOARD", "MANAGE_ROSTER", "REQUEST_EVENT_PARTICIPATION", "MANAGE_EVENTS", "SUBMIT_AUDITS", "MANAGE_AUTHORIZED_USERS"]);
   const scopes = [...segment(html, 'name="scope" required', "</select>").matchAll(/value="([A-Z_]+)"/g)].map(([, value]) => value);
   assert.deepEqual(scopes, ["SELF", "SELF_AND_CHILDREN", "SELF_AND_DESCENDANTS"]);
   assert.match(html, /name="permission" value="MANAGE_STRUCTURE"\/><input type="hidden" name="scope" value=""\/>/);

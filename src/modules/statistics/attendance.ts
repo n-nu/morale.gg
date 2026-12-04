@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { getCanonicalEventTimes } from "@/modules/events/server/statistics-source";
+import { resolvePublicGameVersion } from "@/modules/game-versions/server";
 import { getMembershipPeriodAtEventTime } from "@/modules/players/server/statistics-source";
 import { getEffectiveFinalizedAuditObservations } from "@/modules/audits/server/statistics-source";
 
@@ -101,15 +102,30 @@ export async function getAttendanceSummaryForPlayerUnit({
   window = DEFAULT_STATISTICS_WINDOW,
   now = new Date(),
   db = prisma,
+  gameVersionId,
 }: {
   gamePlayerId: string;
   unitId: string;
   window?: StatisticsWindow;
   now?: Date;
   db?: typeof prisma;
+  gameVersionId?: string;
 }): Promise<AttendanceSummary> {
-  const range = getStatisticsWindowRange(window, now);
-  const canonicalEvents = await getCanonicalEventTimes();
+  const version = gameVersionId ? await resolvePublicGameVersion(gameVersionId, now) : null;
+  if (gameVersionId && !version) return {
+    window,
+    gamePlayerId,
+    unitId,
+    obligations: 0,
+    present: 0,
+    absent: 0,
+    pending: 0,
+    resolvedObligations: 0,
+    percentage: null,
+    noResolvedData: true,
+  };
+  const range = getStatisticsWindowRange(window, now, version ? { start: version.startAt, end: version.endAt } : undefined);
+  const canonicalEvents = await getCanonicalEventTimes(undefined, version?.id);
   const selectedEvents = canonicalEvents.filter(({ occurredAt }) => isEventTimeInStatisticsWindow(occurredAt, range));
 
   let obligations = 0;

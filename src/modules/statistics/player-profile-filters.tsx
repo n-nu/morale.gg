@@ -7,7 +7,8 @@ import { STATISTICS_WINDOWS, type StatisticsWindow } from "./windows";
 const windowLabels: Record<StatisticsWindow, string> = {
   "14d": "14 Days",
   "30d": "30 Days",
-  "all-time": "All Time",
+  "entire-update": "Entire Update",
+  "all-time": "Entire Update",
 };
 
 const unitTypeFilters = [

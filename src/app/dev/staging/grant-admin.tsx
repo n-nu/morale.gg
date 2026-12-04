@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 
 import {
   createStagingGrantAction,
+  deleteStagingGrantAction,
   revokeStagingGrantAction,
   type CreateStagingGrantResult,
 } from "./actions";
@@ -51,8 +52,7 @@ export function CreateStagingGrantForm() {
   );
 }
 
-export function RevokeStagingGrantForm({ grantId, revoked }: { grantId: string; revoked: boolean }) {
-  if (revoked) return <span className="text-xs text-muted">Revoked</span>;
+export function RevokeStagingGrantForm({ grantId }: { grantId: string }) {
   return (
     <form action={revokeStagingGrantAction}>
       <input type="hidden" name="grantId" value={grantId} />
@@ -60,5 +60,27 @@ export function RevokeStagingGrantForm({ grantId, revoked }: { grantId: string; 
         Revoke
       </button>
     </form>
+  );
+}
+
+export function DeleteStagingGrantForm({ grantId }: { grantId: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button type="button" onClick={() => dialog.current?.showModal()} className="rounded-md border border-edge px-3 py-2 text-xs font-bold text-white">
+        Delete
+      </button>
+      <dialog ref={dialog} aria-labelledby={`delete-title-${grantId}`} className="m-auto rounded-[10px] border border-edge bg-surface p-6 text-white backdrop:bg-black/70">
+        <h2 id={`delete-title-${grantId}`} className="text-lg font-bold">Delete revoked access code?</h2>
+        <p className="mt-2 text-sm text-muted">This permanently removes the revoked grant from the Staging access-code list.</p>
+        <div className="mt-5 flex justify-end gap-3">
+          <button type="button" onClick={() => dialog.current?.close()} className="rounded-md border border-edge px-4 py-2 text-sm font-bold">Cancel</button>
+          <form action={deleteStagingGrantAction}>
+            <input type="hidden" name="grantId" value={grantId} />
+            <button type="submit" className="rounded-md bg-red-800 px-4 py-2 text-sm font-bold">Delete</button>
+          </form>
+        </div>
+      </dialog>
+    </>
   );
 }

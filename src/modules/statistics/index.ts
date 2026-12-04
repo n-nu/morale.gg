@@ -16,3 +16,8 @@ export {
 } from "./unit";
 export { getLeaderboard } from "./leaderboard";
 export { getAttendanceSummaryForPlayerUnit } from "./attendance";
+export {
+	getCanonicalPerMinuteRate,
+	getStandardizedDisplayValue,
+	getValidBattleDurationMinutes,
+} from "./canonical-rate";

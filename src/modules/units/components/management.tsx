@@ -69,6 +69,10 @@ const buttonClass = "units-management-button";
 const permissionLabels: Record<Permission, string> = {
   MANAGE_UNIT: "Manage Unit",
   MANAGE_AWARDS: "Manage Awards",
+  AWARD_BOARD: "Award Boards",
+  AWARD_CREATION: "Legacy: Award Creation",
+  AWARD_GRANT: "Legacy: Award Grant",
+  AWARD_REVOCATION: "Legacy: Award Revocation",
   MANAGE_STRUCTURE: "Manage structure",
   MANAGE_ROSTER: "Manage roster",
   REQUEST_EVENT_PARTICIPATION: "Request Event participation",
@@ -77,10 +81,14 @@ const permissionLabels: Record<Permission, string> = {
   MANAGE_AUTHORIZED_USERS: "Manage authorized users",
 };
 const ordinaryPermissions = (Object.keys(permissionLabels) as Permission[])
-  .filter((permission) => permission !== "MANAGE_STRUCTURE");
+  .filter((permission) =>
+    permission !== "MANAGE_STRUCTURE"
+    && permission !== "AWARD_CREATION"
+    && permission !== "AWARD_GRANT"
+    && permission !== "AWARD_REVOCATION");
 const scopeLabels: Record<PermissionScope, string> = {
   SELF: "This Unit",
-  SELF_AND_CHILDREN: "This Unit and direct children",
+  SELF_AND_CHILDREN: "This Unit and immediate children",
   SELF_AND_DESCENDANTS: "This Unit and all descendants",
 };
 
@@ -206,6 +214,9 @@ export function UnitManagementHeader({ unit }: { unit: ManagementHeaderUnit }) {
       </dl>
 
       <nav className="units-management-header-actions" aria-label="Unit shortcuts">
+        <Link href={`/units/${encodeURIComponent(unit.id)}/awards`} className="units-management-link">
+          Awards Dashboard
+        </Link>
         <Link href={`/units/${encodeURIComponent(unit.id)}#roster-heading`} className="units-management-link">
           Manage roster
         </Link>
@@ -484,6 +495,9 @@ function GrantForms({ target }: { target: { unitId: string; membershipId: string
               <option key={permission} value={permission}>{permissionLabels[permission]}</option>
             ))}
           </select>
+          <small className="units-management-help">
+            Manage Awards: full award administration and distribution within scope. Award Boards: prepare and submit recommendations without distribution authority.
+          </small>
         </label>
         <label className={labelClass}>
           Scope

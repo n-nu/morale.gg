@@ -18,7 +18,7 @@ import {
   listAuthorizedMembershipsForManagement,
   listMoveDestinations,
 } from "@/modules/units/server/queries";
-import { getUnitAwardManagementData, listRootAwards } from "@/modules/units/server/awards";
+import { listRootAwards } from "@/modules/units/server/awards";
 import { listRootRanks } from "@/modules/units/server/catalogs";
 import {
   AuthorizedUserManagement,
@@ -30,7 +30,6 @@ import {
   UnitLifecycle,
   UnitOverview,
 } from "@/modules/units/components/management";
-import { UnitAwardManagement } from "@/modules/units/components/awards";
 
 export const dynamic = "force-dynamic";
 
@@ -91,13 +90,12 @@ export default async function UnitManagementPage({ params, searchParams }: PageP
     notFound();
   }
 
-  const [memberships, moveDestinations, ranks, playerAwards, unitAwards, unitAwardManagement] = await Promise.all([
+  const [memberships, moveDestinations, ranks, playerAwards, unitAwards] = await Promise.all([
     canAdministerUsers ? listAuthorizedMembershipsForManagement(userId, unitId) : null,
     unit.parentId !== null ? listMoveDestinations(userId, unitId) : [],
     canManageOrganization && rootUnitId ? listRootRanks(rootUnitId) : [],
     canManageAwardCatalog && rootUnitId ? listRootAwards(rootUnitId, "PLAYER") : [],
     canManageAwardCatalog && rootUnitId ? listRootAwards(rootUnitId, "UNIT") : [],
-    canManageAwardsHere ? getUnitAwardManagementData(unitId) : null,
   ]);
 
   const notice = queryValue(query.notice);
@@ -117,7 +115,6 @@ export default async function UnitManagementPage({ params, searchParams }: PageP
     { id: "overview", label: "Profile" },
     { id: "organization", label: "Organization" },
     ...(canShowAwardCatalogs ? [{ id: "structure", label: "Catalogs" }] : []),
-    ...(canManageAwardsHere ? [{ id: "awards", label: "Awards" }] : []),
     ...(canAdministerUsers && memberships ? [{ id: "access", label: "Permissions" }] : []),
     ...(canDelete ? [{ id: "lifecycle", label: "Danger Zone" }] : []),
   ];
@@ -171,18 +168,6 @@ export default async function UnitManagementPage({ params, searchParams }: PageP
         </section>
       ) : null}
 
-      {canManageAwardsHere && unitAwardManagement ? (
-        <section id="awards" className="units-management-section" aria-labelledby="unit-awards-management-heading">
-          <div className="units-section-title">
-            <h2 id="unit-awards-management-heading">Unit Awards</h2>
-          </div>
-          <UnitAwardManagement
-            unitId={unitId}
-            assigned={unitAwardManagement.assigned}
-            available={unitAwardManagement.available}
-          />
-        </section>
-      ) : null}
 
       {canAdministerUsers && memberships ? (
         <section id="access" className="units-management-section" aria-labelledby="authorized-users-heading">

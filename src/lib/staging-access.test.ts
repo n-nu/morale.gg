@@ -19,6 +19,25 @@ test("deployment environment is fail-closed and explicit", () => {
   assert.equal(getDeploymentEnvironment({}), "local");
 });
 
+test("runtime deployment environment reads the configured Staging marker", (t) => {
+  const previous = {
+    APP_ENV: process.env.APP_ENV,
+    VERCEL_ENV: process.env.VERCEL_ENV,
+    STAGING_ACCESS_ENABLED: process.env.STAGING_ACCESS_ENABLED,
+  };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  process.env.APP_ENV = "staging";
+  process.env.VERCEL_ENV = "preview";
+  delete process.env.STAGING_ACCESS_ENABLED;
+  assert.equal(getDeploymentEnvironment(), "staging");
+});
+
 test("access codes normalize consistently and are formatted readably", () => {
   assert.equal(normalizeStagingCode("ta7k-9qfm-x2dp"), "TA7K9QFMX2DP");
   assert.equal(formatStagingCode("ta7k-9qfm-x2dp"), "TA7K-9QFM-X2DP");

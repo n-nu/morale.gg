@@ -537,7 +537,11 @@ test("Unit management workflows preserve authority and hierarchy invariants", as
       });
       await grantPlayerAward({ playerId: "multi-award-player", awardId: playerAward.id }, branchManagerDependencies);
       assert.equal((await awards.list("root-a", "PLAYER")).find(({ id }) => id === playerAward.id)?.quantityAwarded, 1);
-      await removePlayerAward({ playerId: "multi-award-player", awardId: playerAward.id }, branchManagerDependencies);
+      await assert.rejects(
+        removePlayerAward({ playerId: "multi-award-player", awardId: playerAward.id }, branchManagerDependencies),
+        /issuing-authority MANAGE_AWARDS/,
+      );
+      await removePlayerAward({ playerId: "multi-award-player", awardId: playerAward.id }, awardDependencies);
 
       await grantPlayerAward({ playerId: "award-player", awardId: playerAward.id }, awardDependencies);
       await db!.unitMembership.updateMany({
@@ -566,7 +570,7 @@ test("Unit management workflows preserve authority and hierarchy invariants", as
           { playerId: "award-player", awardId: playerAward.id },
           { db: db!, getUserId: async () => "commander-a" },
         ),
-        /RootUnit owner or a full-root Award manager/,
+        /issuing-authority MANAGE_AWARDS/,
       );
       await removePlayerAward(
         { playerId: "award-player", awardId: playerAward.id },

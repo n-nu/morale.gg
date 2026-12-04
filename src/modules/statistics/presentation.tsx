@@ -20,8 +20,9 @@ export function getUnitTypeLabel(unitType: string): string {
 
 export function parseStatisticsWindow(value: string | string[] | undefined): StatisticsWindow {
   const normalized = Array.isArray(value) ? value[0] : value;
-  if (normalized && STATISTICS_WINDOWS.includes(normalized as StatisticsWindow)) {
-    return normalized as StatisticsWindow;
+  if (normalized === "all-time") return "entire-update";
+  if (normalized && STATISTICS_WINDOWS.includes(normalized as (typeof STATISTICS_WINDOWS)[number])) {
+    return normalized as (typeof STATISTICS_WINDOWS)[number];
   }
   return DEFAULT_STATISTICS_WINDOW;
 }

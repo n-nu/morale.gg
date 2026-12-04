@@ -16,6 +16,8 @@ import { getPlayerProfileStatistics } from "@/modules/statistics";
 import { StatisticsDisclosure, resolveStatisticsWindow } from "@/modules/statistics/presentation";
 import { PlayerStatisticsSections } from "@/modules/statistics/player-presentation";
 import { PlayerProfileFilters, type PlayerProfileTab } from "@/modules/statistics/player-profile-filters";
+import { listPublicGameVersions, resolvePublicGameVersion } from "@/modules/game-versions/server";
+import { GameVersionSelector } from "@/modules/statistics/window-selector";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +51,7 @@ export default async function PlayerPage({
   searchParams: Promise<{
     tab?: string | string[];
     window?: string | string[];
+    version?: string | string[];
     type?: string | string[];
     playerPage?: string | string[];
     commanderPage?: string | string[];
@@ -69,6 +72,16 @@ export default async function PlayerPage({
   };
   const selectedTab = profileTab(query.tab);
   const selectedWindow = resolveStatisticsWindow(query.window);
+  const rawVersion = typeof query.version === "string" ? query.version : undefined;
+  const [versions, version] = await Promise.all([
+    listPublicGameVersions(),
+    resolvePublicGameVersion(rawVersion),
+  ]);
+  const now = new Date();
+  const selectedVersion = version ?? [...versions].reverse()
+    .find((candidate) => candidate.effectiveAt.getTime() <= now.getTime())
+    ?? versions[0]
+    ?? null;
   const selectedUnitType = profileUnitType(query.type);
   const [
     memberships,
@@ -79,6 +92,7 @@ export default async function PlayerPage({
     getPlayerProfileStatistics({
       gamePlayerId: player.playerId,
       window: selectedWindow,
+      gameVersionId: selectedVersion?.id,
       unitType: selectedUnitType,
       playerPage: profilePage(query.playerPage),
       commanderPage: profilePage(query.commanderPage),
@@ -122,12 +136,12 @@ export default async function PlayerPage({
       </header>
 
       <PlayerAwardsSection
-        playerId={player.playerId}
         awards={awardData.awards}
-        available={awardData.available}
-        manageableAwardIds={awardData.manageableAwardIds}
         notice={queryValue(query.notice)}
         error={queryValue(query.error)}
+        playerId={player.playerId}
+        available={awardData.available}
+        manageableAwardIds={awardData.manageableAwardIds}
       />
 
       <section className="mt-7" aria-labelledby="statistics-heading">
@@ -144,6 +158,9 @@ export default async function PlayerPage({
           window={selectedWindow}
           unitType={selectedUnitType?.toLowerCase() ?? null}
         />
+        <div className="mt-3">
+          <GameVersionSelector versions={versions} value={selectedVersion?.id ?? null} />
+        </div>
         <PlayerStatisticsSections tab={selectedTab} statistics={statistics} events={events} units={units} />
       </section>
 
