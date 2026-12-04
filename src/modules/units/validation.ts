@@ -1,4 +1,4 @@
-import type { AwardCategory, Permission, PermissionScope } from "@prisma/client";
+import type { AwardCategory, AwardPossessionPolicy, Permission, PermissionScope } from "@prisma/client";
 
 export class UnitManagementError extends Error {
   constructor(message: string) {
@@ -203,14 +203,25 @@ export function validateAwardCategory(value: unknown): AwardCategory {
   return value as AwardCategory;
 }
 
+export function validateAwardPossessionPolicy(value: unknown): AwardPossessionPolicy {
+  if (value !== "COLLECTIBLE" && value !== "EXCLUSIVE" && value !== "REPEATABLE") {
+    throw new UnitManagementError("Select a valid award rule.");
+  }
+  return value;
+}
+
 export function validateAward(input: {
   category: unknown;
   name: unknown;
   description: unknown;
   imageRef: unknown;
   sortOrder: unknown;
+  possessionPolicy?: unknown;
 }) {
   const category = validateAwardCategory(input.category);
+  const possessionPolicy = input.possessionPolicy === undefined
+    ? "COLLECTIBLE"
+    : validateAwardPossessionPolicy(input.possessionPolicy);
   const sortOrder = typeof input.sortOrder === "number" ? input.sortOrder : Number(input.sortOrder);
   if (!Number.isInteger(sortOrder) || sortOrder < -100000 || sortOrder > 100000) {
     throw new UnitManagementError("Award order must be a whole number from -100000 to 100000.");
@@ -221,5 +232,6 @@ export function validateAward(input: {
     description: optionalText(input.description, "Description", 2000),
     imageRef: validateImageReference(input.imageRef),
     sortOrder,
+    possessionPolicy,
   };
 }

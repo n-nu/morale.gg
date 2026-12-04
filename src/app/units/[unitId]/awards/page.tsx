@@ -6,19 +6,19 @@ import { getAuthenticatedUserId } from "@/lib/website-admin";
 import {
   archiveAwardAction,
   confirmAwardBoardAction,
+  createAwardAction,
   createAwardBoardAction,
   createAwardCategoryAction,
   createAwardVariantAction,
-  deleteAwardCategoryAction,
   configureAwardGrantAuthoritiesAction,
   finalizeAwardBoardAction,
   permanentlyDeleteAwardAction,
   permanentlyDeleteAwardVariantAction,
   reactivateAwardAction,
   saveAwardBoardEntryAction,
+  updateAwardAction,
   updateAwardCategoryAction,
   updateAwardVariantAction,
-  moveAwardToCategoryAction,
 } from "@/modules/units/server/actions";
 import {
   getAwardFamilyStatistics,
@@ -32,12 +32,21 @@ import { getUnitManagementData } from "@/modules/units/server/queries";
 
 export const dynamic = "force-dynamic";
 
+type DashboardView = "medals" | "boards" | "recipients" | "history";
+
 export default async function AwardsDashboard({
   params,
   searchParams,
 }: {
   params: Promise<{ unitId: string }>;
-  searchParams: Promise<{ family?: string; awardPage?: string; registrySearch?: string }>;
+  searchParams: Promise<{
+    view?: string;
+    family?: string;
+    awardPage?: string;
+    registrySearch?: string;
+    medalSearch?: string;
+    archived?: string;
+  }>;
 }) {
   const [{ unitId }, query, userId] = await Promise.all([
     params,
@@ -45,6 +54,7 @@ export default async function AwardsDashboard({
     getAuthenticatedUserId(),
   ]);
   if (!userId) notFound();
+
   const unit = await getUnitManagementData(unitId);
   if (!unit?.rootUnitId) notFound();
   const rootUnitId = unit.rootUnitId;
@@ -61,9 +71,10 @@ export default async function AwardsDashboard({
     canGrant ? listAwardBoards(rootUnitId) : Promise.resolve([]),
   ]);
   const families = [...playerAwards, ...unitAwards];
-  const selectedFamilyId = query.family && families.some((family) => family.id === query.family)
-    ? query.family
-    : families[0]?.id;
+  const selectedFamilyId =
+    query.family && families.some((family) => family.id === query.family)
+      ? query.family
+      : families[0]?.id;
   const familyStats = selectedFamilyId
     ? await getAwardFamilyStatistics(selectedFamilyId)
     : null;
@@ -75,293 +86,489 @@ export default async function AwardsDashboard({
     pageSize: 25,
   });
 
+  const view: DashboardView =
+    query.view === "boards" || query.view === "recipients" || query.view === "history"
+      ? query.view
+      : "medals";
+
+  const medalSearch = (query.medalSearch ?? "").trim().toLowerCase();
+  const showArchived = query.archived === "true";
+  const visibleFamilies = families.filter((family) => {
+    if (!showArchived && family.archivedAt) return false;
+    if (!medalSearch) return true;
+    return family.name.toLowerCase().includes(medalSearch)
+      || family.description?.toLowerCase().includes(medalSearch);
+  });
+  const playerFamilies = visibleFamilies.filter((family) => family.category === "PLAYER");
+  const unitFamilies = visibleFamilies.filter((family) => family.category === "UNIT");
+  const finalizedBoards = boards.filter((board) => board.status === "FINALIZED");
+  const draftBoards = boards.filter((board) => board.status !== "FINALIZED");
+
   return (
-    <main className="units-management-shell">
+    <main className="units-management-shell award-dashboard">
       <nav aria-label="Breadcrumb" className="units-back">
         <Link href={`/units/${encodeURIComponent(unitId)}/manage`}>Unit management</Link>
         <span aria-hidden="true"> / </span>
-        <span>Awards</span>
+        <span>Medals</span>
       </nav>
-      <header className="units-management-header">
-        <div className="units-management-heading">
-          <div>
-            <p className="units-eyebrow">Award administration</p>
-            <h1>Awards Dashboard</h1>
-            <p className="units-management-subtitle">{unit.name}</p>
-          </div>
+
+      <header className="units-management-header award-dashboard-header">
+        <div>
+          <p className="units-eyebrow">Award administration</p>
+          <h1>Medals Dashboard</h1>
+          <p className="units-management-subtitle">{unit.name}</p>
         </div>
+        {unit.parent ? (
+          <Link
+            className="award-context-link"
+            href={`/units/${encodeURIComponent(unit.parent.id)}/awards`}
+          >
+            Parent Unit: {unit.parent.name}
+          </Link>
+        ) : null}
       </header>
 
-      <nav className="units-management-nav" aria-label="Award dashboard sections">
+      <nav className="units-management-nav award-dashboard-nav" aria-label="Medal dashboard sections">
         <ul>
-          <li><a href="#award-library">Award Library</a></li>
-          <li><a href="#award-boards">Award Boards</a></li>
-          <li><a href="#award-statistics">Award Statistics</a></li>
-          <li><a href="#award-registry">Award Registry</a></li>
+          {canCreate ? (
+            <li><Link href={`?view=medals`} aria-current={view === "medals" ? "page" : undefined}>Manage Medals</Link></li>
+          ) : null}
+          {canGrant ? (
+            <li><Link href={`?view=boards`} aria-current={view === "boards" ? "page" : undefined}>Award Medals</Link></li>
+          ) : null}
+          <li><Link href={`?view=recipients`} aria-current={view === "recipients" ? "page" : undefined}>Recipients</Link></li>
+          <li><Link href={`?view=history`} aria-current={view === "history" ? "page" : undefined}>History</Link></li>
         </ul>
       </nav>
 
-      {canCreate ? (
-        <section id="award-library" className="units-management-section">
-          <div className="units-section-title"><h2>Award Library</h2></div>
-
-          <div className="units-management-stack">
-            <form action={createAwardCategoryAction} className="units-management-inline-form">
-              <input type="hidden" name="unitId" value={rootUnitId} />
-              <label className="units-management-label">Category name
-                <input className="units-management-input" name="name" required maxLength={128} />
-              </label>
-              <label className="units-management-label">Order
-                <input className="units-management-input" name="sortOrder" type="number" defaultValue={categories.length + 1} required />
-              </label>
-              <button className="units-management-button" type="submit">Add category</button>
-            </form>
-
-            <ol aria-label="Award categories" className="units-catalog-list">
-              {categories.map((category) => (
-                <li key={category.id} className="units-award-row">
-                  <form action={deleteAwardCategoryAction} className="units-management-inline-form">
-                    <input type="hidden" name="unitId" value={rootUnitId} />
-                    <input type="hidden" name="categoryId" value={category.id} />
-                    <button className="units-management-danger-button" type="submit">Delete category; move Awards to Uncategorized</button>
-                  </form>
-                  <form action={updateAwardCategoryAction} className="units-management-inline-form">
-                    <input type="hidden" name="unitId" value={rootUnitId} />
-                    <input type="hidden" name="categoryId" value={category.id} />
-                    <label className="units-management-label">Name
-                      <input className="units-management-input" name="name" defaultValue={category.name} required />
-                    </label>
-                    <label className="units-management-label">Order
-                      <input className="units-management-input" name="sortOrder" type="number" defaultValue={category.sortOrder} required />
-                    </label>
-                    <button className="units-management-button" type="submit">Save</button>
-                  </form>
-                  <form action={moveAwardToCategoryAction} className="units-management-inline-form">
-                    <input type="hidden" name="unitId" value={rootUnitId} />
-                    <label className="units-management-label">Move award
-                      <select className="units-management-input" name="awardId" required defaultValue="">
-                        <option value="" disabled>Select Award</option>
-                        {families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}
-                      </select>
-                    </label>
-                    <input type="hidden" name="categoryId" value={category.id} />
-                    <button className="units-management-button" type="submit">Move into category</button>
-                  </form>
-                  <form action={createAwardVariantAction} className="units-management-inline-form">
-                    <input type="hidden" name="rootUnitId" value={rootUnitId} />
-                    <label className="units-management-label">Award
-                      <select className="units-management-input" name="awardId" required defaultValue="">
-                        <option value="" disabled>Select Award</option>
-                        {families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="units-management-label">Variant
-                      <input className="units-management-input" name="name" required />
-                    </label>
-                    <input type="hidden" name="sortOrder" value={0} />
-                    <button className="units-management-button" type="submit">Add variant</button>
-                  </form>
-                </li>
-              ))}
-            </ol>
-
-            {families.map((family) => (
-              <article key={family.id} className="units-management-catalog">
-                <div className="units-catalog-heading">
-                  <h3>{family.name}</h3>
-                  <span className="units-muted">{family.quantityAwarded} granted</span>
-                </div>
-                {family.imageRef ? <Image src={family.imageRef} alt="" width={64} height={64} unoptimized /> : null}
-                <form action={configureAwardGrantAuthoritiesAction} className="units-management-form">
-                  <input type="hidden" name="rootUnitId" value={rootUnitId} />
-                  <input type="hidden" name="awardId" value={family.id} />
-                  <label className="units-management-label">Granting policy
-                    <select className="units-management-input" name="grantPolicy" defaultValue="DELEGATED">
-                      <option value="DELEGATED">Delegated</option>
-                      <option value="ISSUER_CONTROLLED">Issuer controlled</option>
-                      <option value="CUSTOM_AUTHORITIES">Custom authorities</option>
-                    </select>
-                  </label>
-                  <label className="units-management-label">Custom authority Unit IDs
-                    <input className="units-management-input" name="authorityUnitId" placeholder="Persistent Unit ID" />
-                  </label>
-                  <button className="units-management-button" type="submit">Save policy</button>
-                </form>
-                <div className="units-management-inline-form">
-                  <form action={archiveAwardAction}>
-                    <input type="hidden" name="rootUnitId" value={rootUnitId} />
-                    <input type="hidden" name="awardId" value={family.id} />
-                    <button className="units-management-button" type="submit">Archive</button>
-                  </form>
-                  <form action={reactivateAwardAction}>
-                    <input type="hidden" name="rootUnitId" value={rootUnitId} />
-                    <input type="hidden" name="awardId" value={family.id} />
-                    <button className="units-management-button" type="submit">Reactivate</button>
-                  </form>
-                  <form action={permanentlyDeleteAwardAction}>
-                    <input type="hidden" name="rootUnitId" value={rootUnitId} />
-                    <input type="hidden" name="awardId" value={family.id} />
-                    <button className="units-management-danger-button" type="submit">Permanently delete</button>
-                  </form>
-                </div>
-              </article>
-            ))}
+      {view === "medals" && canCreate ? (
+        <section className="award-dashboard-section" aria-labelledby="manage-medals-heading">
+          <div className="award-section-heading">
+            <div>
+              <p className="units-eyebrow">Medal library</p>
+              <h2 id="manage-medals-heading">Manage Medals</h2>
+            </div>
+            <details className="award-create-panel">
+              <summary className="units-management-button">Create Medal</summary>
+              <form action={createAwardAction} className="award-create-form">
+                <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                <input type="hidden" name="sortOrder" value={families.length + 1} />
+                <label className="units-management-label">Medal name
+                  <input className="units-management-input" name="name" required maxLength={100} />
+                </label>
+                <label className="units-management-label">Recipient type
+                  <select className="units-management-input" name="category" required>
+                    <option value="PLAYER">Player</option>
+                    <option value="UNIT">Unit</option>
+                  </select>
+                </label>
+                <label className="units-management-label">Description
+                  <textarea className="units-management-input" name="description" rows={3} maxLength={2000} />
+                </label>
+                <label className="units-management-label">Image URL or path
+                  <input className="units-management-input" name="imageRef" placeholder="/maps/..." />
+                </label>
+                <label className="units-management-label">Award rules
+                  <select className="units-management-input" name="possessionPolicy" defaultValue="COLLECTIBLE">
+                    <option value="COLLECTIBLE">Unique: hold only one of this medal</option>
+                    <option value="EXCLUSIVE">Exclusive: only one variant at a time</option>
+                    <option value="REPEATABLE">Repeatable: hold multiple copies</option>
+                  </select>
+                </label>
+                <label className="units-management-label">Issuing Unit
+                  <select className="units-management-input" name="issuingUnitId" defaultValue={unitId}>
+                    <option value={unitId}>{unit.name}</option>
+                  </select>
+                </label>
+                <button className="units-management-button" type="submit">Create Medal</button>
+              </form>
+            </details>
           </div>
-        </section>
-      ) : null}
 
-      {canGrant ? (
-        <section id="award-boards" className="units-management-section">
-          <div className="units-section-title"><h2>Award Boards</h2></div>
-          <form action={createAwardBoardAction} className="units-management-inline-form">
-            <input type="hidden" name="unitId" value={unitId} />
-            <label className="units-management-label">Board name
-              <input className="units-management-input" name="name" required maxLength={128} />
+          <form method="get" className="award-filter-bar">
+            <input type="hidden" name="view" value="medals" />
+            <label className="units-management-label">Search medals
+              <input className="units-management-input" name="medalSearch" defaultValue={query.medalSearch ?? ""} />
             </label>
-            <button className="units-management-button" type="submit">Create draft</button>
+            <label className="award-check">
+              <input type="checkbox" name="archived" value="true" defaultChecked={showArchived} />
+              Show archived medals
+            </label>
+            <button className="units-management-button" type="submit">Apply</button>
           </form>
-          {boards.map((board) => (
-            <article key={board.id} className="units-management-catalog">
-              <h3>{board.name} <span className="units-muted">{board.status}</span></h3>
-              {board.entries.map((entry) => (
-                <p key={entry.id}>{entry.quantity} × {entry.award.name} — {entry.variant.name}</p>
+
+          <details className="award-precedence">
+            <summary>Edit Categories and Precedence</summary>
+            <div className="award-precedence-grid">
+              <form action={createAwardCategoryAction} className="award-precedence-form">
+                <input type="hidden" name="unitId" value={rootUnitId} />
+                <label className="units-management-label">Category name
+                  <input className="units-management-input" name="name" required maxLength={128} />
+                </label>
+                <input type="hidden" name="sortOrder" value={categories.length + 1} />
+                <button className="units-management-button" type="submit">Create category</button>
+              </form>
+              {categories.map((category) => (
+                <form key={category.id} action={updateAwardCategoryAction} className="award-precedence-form">
+                  <input type="hidden" name="unitId" value={rootUnitId} />
+                  <input type="hidden" name="categoryId" value={category.id} />
+                  <label className="units-management-label">Category
+                    <input className="units-management-input" name="name" defaultValue={category.name} required />
+                  </label>
+                  <label className="units-management-label">Display order
+                    <input className="units-management-input" name="sortOrder" type="number" defaultValue={category.sortOrder} required />
+                  </label>
+                  <button className="units-management-button" type="submit">Save</button>
+                </form>
               ))}
-              {board.status !== "FINALIZED" ? (
-                <div className="units-management-stack">
-                  {board.status === "DRAFT" ? (
-                  <form action={saveAwardBoardEntryAction} className="units-management-form">
-                    <input type="hidden" name="unitId" value={unitId} />
-                    <input type="hidden" name="boardId" value={board.id} />
-                    <label className="units-management-label">Award
-                      <select className="units-management-input" name="awardId" required defaultValue="">
-                        <option value="" disabled>Select Award</option>
-                        {families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="units-management-label">Variant ID
-                      <input className="units-management-input" name="variantId" required />
-                    </label>
-                    <label className="units-management-label">Recipient Player ID
-                      <input className="units-management-input" name="playerId" />
-                    </label>
-                    <label className="units-management-label">Recipient Unit ID
-                      <input className="units-management-input" name="recipientUnitId" />
-                    </label>
-                    <label className="units-management-label">Quantity
-                      <input className="units-management-input" name="quantity" type="number" min={1} max={100} defaultValue={1} required />
-                    </label>
-                    <label className="units-management-label">
-                      <input type="checkbox" name="exclusiveReplacement" value="true" /> Exclusive variant replacement
-                    </label>
-                    <button className="units-management-button" type="submit">Save entry</button>
-                  </form>
-                  ) : null}
-                  {board.status === "DRAFT" ? (
-                    <form action={confirmAwardBoardAction}>
-                      <input type="hidden" name="unitId" value={unitId} />
-                      <input type="hidden" name="boardId" value={board.id} />
-                      <button className="units-management-button" type="submit">Confirm draft</button>
-                    </form>
-                  ) : null}
-                  {board.status === "CONFIRMED" ? (
-                  <form action={finalizeAwardBoardAction}>
-                    <input type="hidden" name="unitId" value={unitId} />
-                    <input type="hidden" name="boardId" value={board.id} />
-                    <button className="units-management-danger-button" type="submit">Confirm and finalize distribution</button>
-                  </form>
-                  ) : null}
+            </div>
+          </details>
+
+          {[
+            { title: "Unit Medals", items: unitFamilies },
+            { title: "Player Medals", items: playerFamilies },
+          ].map((section) => (
+            <details key={section.title} open className="award-library-section">
+              <summary>
+                <span>{section.title}</span>
+                <span className="award-count">{section.items.length}</span>
+              </summary>
+              {section.items.length === 0 ? (
+                <p className="units-management-empty">No medals match this view.</p>
+              ) : (
+                <div className="award-medal-list">
+                  {section.items.map((family) => (
+                    <article key={family.id} className="award-medal-row">
+                      <div className="award-medal-image">
+                        {family.imageRef ? (
+                          <Image src={family.imageRef} alt="" width={72} height={72} unoptimized />
+                        ) : (
+                          <span aria-label="No medal image">—</span>
+                        )}
+                      </div>
+                      <div className="award-medal-main">
+                        <div className="award-medal-title">
+                          <h3>{family.name}</h3>
+                          {family.archivedAt ? <span className="award-status archived">Archived</span> : null}
+                        </div>
+                        <p>
+                          {family.issuingUnit?.name ? `Issued by ${family.issuingUnit.name}` : `Managed by ${unit.name}`}
+                        </p>
+                        <div className="award-medal-meta">
+                          <span>{family.variants.length} {family.variants.length === 1 ? "variant" : "variants"}</span>
+                          <span>{family.possessionPolicy === "COLLECTIBLE" ? "Unique award" : family.possessionPolicy === "EXCLUSIVE" ? "Exclusive variants" : "Repeatable"}</span>
+                          <span>{family.quantityAwarded} active recipients</span>
+                        </div>
+                      </div>
+                      <details className="award-medal-actions">
+                        <summary>Edit Medal</summary>
+                        <div className="award-edit-grid">
+                          <form action={updateAwardAction} className="award-edit-form">
+                            <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                            <input type="hidden" name="awardId" value={family.id} />
+                            <input type="hidden" name="category" value={family.category} />
+                            <label className="units-management-label">Medal name
+                              <input className="units-management-input" name="name" defaultValue={family.name} required maxLength={100} />
+                            </label>
+                            <label className="units-management-label">Description
+                              <textarea className="units-management-input" name="description" rows={3} defaultValue={family.description ?? ""} maxLength={2000} />
+                            </label>
+                            <label className="units-management-label">Image URL or path
+                              <input className="units-management-input" name="imageRef" defaultValue={family.imageRef ?? ""} />
+                            </label>
+                            <label className="units-management-label">Award rules
+                              <select className="units-management-input" name="possessionPolicy" defaultValue={family.possessionPolicy}>
+                                <option value="COLLECTIBLE">Unique: hold only one of this medal</option>
+                                <option value="EXCLUSIVE">Exclusive: only one variant at a time</option>
+                                <option value="REPEATABLE">Repeatable: hold multiple copies</option>
+                              </select>
+                            </label>
+                            <label className="units-management-label">Display order
+                              <input className="units-management-input" name="sortOrder" type="number" defaultValue={family.sortOrder} required />
+                            </label>
+                            <button className="units-management-button" type="submit">Save changes</button>
+                          </form>
+
+                          <form action={configureAwardGrantAuthoritiesAction} className="award-edit-form">
+                            <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                            <input type="hidden" name="awardId" value={family.id} />
+                            <label className="units-management-label">Granting authority
+                              <select className="units-management-input" name="grantPolicy" defaultValue="DELEGATED">
+                                <option value="DELEGATED">Delegated granting</option>
+                                <option value="ISSUER_CONTROLLED">Issuing authority only</option>
+                                <option value="CUSTOM_AUTHORITIES">Selected authorities</option>
+                              </select>
+                            </label>
+                            <label className="units-management-label">Selected authority Unit IDs
+                              <input className="units-management-input" name="authorityUnitId" placeholder="Unit ID" />
+                            </label>
+                            <button className="units-management-button" type="submit">Save authority</button>
+                          </form>
+
+                          <div className="award-variant-editor">
+                            <h4>Variants</h4>
+                            {family.variants.map((variant) => (
+                              <div key={variant.id} className="award-variant-row">
+                                <form action={updateAwardVariantAction}>
+                                  <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                                  <input type="hidden" name="variantId" value={variant.id} />
+                                  <input type="hidden" name="imageRef" value={variant.imageRef ?? ""} />
+                                  <input type="hidden" name="description" value="" />
+                                  <input className="units-management-input" name="name" defaultValue={variant.name} required />
+                                  <input className="units-management-input" name="sortOrder" type="number" defaultValue={variant.sortOrder} required aria-label="Variant display order" />
+                                  <button className="units-management-button" type="submit">Save</button>
+                                </form>
+                                <form action={permanentlyDeleteAwardVariantAction}>
+                                  <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                                  <input type="hidden" name="variantId" value={variant.id} />
+                                  <button className="units-management-danger-button" type="submit">Delete</button>
+                                </form>
+                              </div>
+                            ))}
+                            <form action={createAwardVariantAction} className="award-variant-row">
+                              <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                              <input type="hidden" name="awardId" value={family.id} />
+                              <input type="hidden" name="sortOrder" value={family.variants.length + 1} />
+                              <input className="units-management-input" name="name" placeholder="Variant name" required />
+                              <input className="units-management-input" name="imageRef" placeholder="Variant image path" />
+                              <button className="units-management-button" type="submit">Add variant</button>
+                            </form>
+                          </div>
+
+                          <div className="award-destructive-actions">
+                            {family.archivedAt ? (
+                              <form action={reactivateAwardAction}>
+                                <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                                <input type="hidden" name="awardId" value={family.id} />
+                                <button className="units-management-button" type="submit">Reactivate Medal</button>
+                              </form>
+                            ) : (
+                              <form action={archiveAwardAction}>
+                                <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                                <input type="hidden" name="awardId" value={family.id} />
+                                <button className="units-management-button" type="submit">Archive Medal</button>
+                              </form>
+                            )}
+                            <form action={permanentlyDeleteAwardAction}>
+                              <input type="hidden" name="rootUnitId" value={rootUnitId} />
+                              <input type="hidden" name="awardId" value={family.id} />
+                              <button className="units-management-danger-button" type="submit">Permanently Delete Medal</button>
+                            </form>
+                          </div>
+                        </div>
+                      </details>
+                    </article>
+                  ))}
                 </div>
-              ) : null}
-            </article>
+              )}
+            </details>
           ))}
         </section>
       ) : null}
 
-      <section id="award-statistics" className="units-management-section">
-        <div className="units-section-title"><h2>Award Statistics</h2></div>
-        {families.map((family) => (
-          <Link key={family.id} href={`?family=${encodeURIComponent(family.id)}#award-statistics`} className="units-management-link">
-            {family.name}
-          </Link>
-        ))}
-        {familyStats ? (
-          <>
-            <dl className="units-management-summary">
-              <div><dt>Unique active recipients</dt><dd>{familyStats.uniqueActiveRecipients}</dd></div>
-              <div><dt>Active instances</dt><dd>{familyStats.activeAwardedInstances}</dd></div>
-              <div><dt>Lifetime grants</dt><dd>{familyStats.lifetimeGrantedInstances}</dd></div>
-              <div><dt>Revoked</dt><dd>{familyStats.revokedInstances}</dd></div>
-              <div><dt>Superseded</dt><dd>{familyStats.supersededInstances}</dd></div>
-              <div><dt>Variants</dt><dd>{familyStats.variantCount}</dd></div>
-            </dl>
-            <table className="units-management-table">
-              <thead><tr><th>Variant</th><th>Active recipients</th><th>Active instances</th><th>Variant controls</th></tr></thead>
-              <tbody>
-                {familyStats.variantDistribution.map((variant) => (
-                  <tr key={variant.id}>
-                    <td>{variant.name}</td>
-                    <td>{variant.uniqueActiveRecipients}</td>
-                    <td>{variant.activeInstances}</td>
-                    <td>
-                      <form action={updateAwardVariantAction} className="units-management-inline-form">
-                        <input type="hidden" name="rootUnitId" value={rootUnitId} />
-                        <input type="hidden" name="variantId" value={variant.id} />
-                        <input className="units-management-input" name="name" defaultValue={variant.name} maxLength={128} required />
-                        <input className="units-management-input" name="sortOrder" type="number" defaultValue={variant.sortOrder} required />
-                        <input type="hidden" name="imageRef" value={variant.imageRef ?? ""} />
-                        <input type="hidden" name="description" value={variant.description ?? ""} />
-                        <button className="units-management-button" type="submit">Save variant</button>
-                      </form>
-                      <form action={permanentlyDeleteAwardVariantAction}>
-                        <input type="hidden" name="rootUnitId" value={rootUnitId} />
-                        <input type="hidden" name="variantId" value={variant.id} />
-                        <button className="units-management-danger-button" type="submit">Permanently delete variant</button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        ) : <p className="units-management-empty">No Award selected.</p>}
-      </section>
+      {view === "boards" && canGrant ? (
+        <section className="award-dashboard-section" aria-labelledby="award-medals-heading">
+          <div className="award-section-heading">
+            <div>
+              <p className="units-eyebrow">Distribution workflow</p>
+              <h2 id="award-medals-heading">Award Medals</h2>
+            </div>
+            <form action={createAwardBoardAction} className="award-new-board">
+              <input type="hidden" name="unitId" value={unitId} />
+              <label>
+                <span className="sr-only">New board name</span>
+                <input className="units-management-input" name="name" placeholder="Board name" required maxLength={128} />
+              </label>
+              <button className="units-management-button" type="submit">New Award Board</button>
+            </form>
+          </div>
 
-      <section id="award-registry" className="units-management-section">
-        <div className="units-section-title"><h2>Award Registry</h2></div>
-        <form method="get" className="units-management-inline-form">
-          {selectedFamilyId ? <input type="hidden" name="family" value={selectedFamilyId} /> : null}
-          <label className="units-management-label">Search recipients
-            <input className="units-management-input" name="registrySearch" defaultValue={query.registrySearch ?? ""} />
-          </label>
-          <button className="units-management-button" type="submit">Search</button>
-        </form>
-        <table className="units-management-table">
-          <thead><tr><th>Recipient</th><th>Type</th><th>Quantity</th><th>Latest grant</th></tr></thead>
-          <tbody>
-            {registry.items.map((recipient) => (
-              <tr key={recipient.key}>
-                <td>
-                  {recipient.recipientType === "PLAYER"
-                    ? <Link href={`/players/${encodeURIComponent(recipient.recipientId ?? "")}`}>{recipient.name}</Link>
-                    : <Link href={`/units/${encodeURIComponent(recipient.recipientId ?? "")}`}>{recipient.name}</Link>}
-                </td>
-                <td>{recipient.recipientType}</td>
-                <td>{recipient.quantity}</td>
-                <td>{recipient.latestGrantedAt.toISOString().slice(0, 10)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {registry.totalPages > 1 ? (
-          <nav aria-label="Award registry pages" className="units-management-inline-form">
-            {Array.from({ length: registry.totalPages }, (_, index) => index + 1).map((page) => (
-              <Link key={page} href={`?family=${encodeURIComponent(selectedFamilyId ?? "")}&awardPage=${page}&registrySearch=${encodeURIComponent(query.registrySearch ?? "")}#award-registry`}>
-                {page}
-              </Link>
-            ))}
-          </nav>
-        ) : null}
-      </section>
+          {draftBoards.length === 0 ? (
+            <p className="units-management-empty">No draft boards. Create a board to start assigning medals.</p>
+          ) : (
+            <div className="award-board-list">
+              {draftBoards.map((board) => (
+                <article key={board.id} className="award-board-card">
+                  <div className="award-board-heading">
+                    <div>
+                      <h3>{board.name}</h3>
+                      <p>{board.entries.length} proposed awards · {board.entries.length === 0 ? "No recipients" : `${new Set(board.entries.map((entry) => entry.playerId ?? entry.unitId)).size} recipients`}</p>
+                    </div>
+                    <span className={`award-status ${board.status.toLowerCase()}`}>{board.status === "CONFIRMED" ? "Ready to award" : "Draft"}</span>
+                  </div>
+
+                  {board.status === "DRAFT" ? (
+                    <form action={saveAwardBoardEntryAction} className="award-board-entry-form">
+                      <input type="hidden" name="unitId" value={unitId} />
+                      <input type="hidden" name="boardId" value={board.id} />
+                      <label className="units-management-label">Medal
+                        <select className="units-management-input" name="awardId" required defaultValue="">
+                          <option value="" disabled>Select medal</option>
+                          {families.filter((family) => !family.archivedAt).map((family) =>
+                            <option key={family.id} value={family.id}>{family.name}</option>
+                          )}
+                        </select>
+                      </label>
+                      <label className="units-management-label">Variant
+                        <input className="units-management-input" name="variantId" required placeholder="Variant ID" />
+                      </label>
+                      <label className="units-management-label">Player recipient
+                        <input className="units-management-input" name="playerId" placeholder="Player ID" />
+                      </label>
+                      <label className="units-management-label">Unit recipient
+                        <input className="units-management-input" name="recipientUnitId" placeholder="Unit ID" />
+                      </label>
+                      <label className="units-management-label">Quantity
+                        <input className="units-management-input" name="quantity" type="number" min={1} max={100} defaultValue={1} required />
+                      </label>
+                      <label className="award-check">
+                        <input type="checkbox" name="exclusiveReplacement" value="true" />
+                        Replace an existing variant
+                      </label>
+                      <button className="units-management-button" type="submit">Add to board</button>
+                    </form>
+                  ) : null}
+
+                  {board.entries.length ? (
+                    <table className="award-table">
+                      <thead><tr><th>Recipient</th><th>Medal</th><th>Variant</th><th>Quantity</th></tr></thead>
+                      <tbody>
+                        {board.entries.map((entry) => (
+                          <tr key={entry.id}>
+                            <td>{entry.player?.name ?? entry.recipientUnit?.name ?? "Recipient"}</td>
+                            <td>{entry.award.name}</td>
+                            <td>{entry.variant.name}</td>
+                            <td>{entry.quantity}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : null}
+
+                  <div className="award-board-actions">
+                    {board.status === "DRAFT" ? (
+                      <form action={confirmAwardBoardAction}>
+                        <input type="hidden" name="unitId" value={unitId} />
+                        <input type="hidden" name="boardId" value={board.id} />
+                        <button className="units-management-button" type="submit">Save Draft</button>
+                      </form>
+                    ) : null}
+                    {board.status === "CONFIRMED" ? (
+                      <form action={finalizeAwardBoardAction}>
+                        <input type="hidden" name="unitId" value={unitId} />
+                        <input type="hidden" name="boardId" value={board.id} />
+                        <button className="units-management-danger-button" type="submit">
+                          Award Medals
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {view === "recipients" ? (
+        <section className="award-dashboard-section" aria-labelledby="recipients-heading">
+          <div className="award-section-heading">
+            <div>
+              <p className="units-eyebrow">Distribution overview</p>
+              <h2 id="recipients-heading">Recipients</h2>
+            </div>
+          </div>
+          {familyStats ? (
+            <>
+              <form method="get" className="award-filter-bar">
+                <input type="hidden" name="view" value="recipients" />
+                <label className="units-management-label">Medal
+                  <select className="units-management-input" name="family" defaultValue={selectedFamilyId}>
+                    {families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}
+                  </select>
+                </label>
+                <button className="units-management-button" type="submit">Show Medal</button>
+              </form>
+              <dl className="award-metrics">
+                <div><dt>Unique recipients</dt><dd>{familyStats.uniqueActiveRecipients}</dd></div>
+                <div><dt>Active awards</dt><dd>{familyStats.activeAwardedInstances}</dd></div>
+                <div><dt>Available medals</dt><dd>{families.filter((family) => !family.archivedAt).length}</dd></div>
+              </dl>
+              <div className="award-variant-distribution">
+                {familyStats.variantDistribution.map((variant) => (
+                  <div key={variant.id}>
+                    <span>{variant.name}</span>
+                    <strong>{variant.activeInstances}</strong>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
+
+          <form method="get" className="award-filter-bar">
+            <input type="hidden" name="view" value="recipients" />
+            {selectedFamilyId ? <input type="hidden" name="family" value={selectedFamilyId} /> : null}
+            <label className="units-management-label">Search recipients
+              <input className="units-management-input" name="registrySearch" defaultValue={query.registrySearch ?? ""} />
+            </label>
+            <button className="units-management-button" type="submit">Search</button>
+          </form>
+
+          <table className="award-table">
+            <thead><tr><th>Recipient</th><th>Type</th><th>Quantity</th><th>Latest grant</th></tr></thead>
+            <tbody>
+              {registry.items.map((recipient) => (
+                <tr key={recipient.key}>
+                  <td>
+                    {recipient.recipientType === "PLAYER"
+                      ? <Link href={`/players/${encodeURIComponent(recipient.recipientId ?? "")}`}>{recipient.name}</Link>
+                      : <Link href={`/units/${encodeURIComponent(recipient.recipientId ?? "")}`}>{recipient.name}</Link>}
+                  </td>
+                  <td>{recipient.recipientType === "PLAYER" ? "Player" : "Unit"}</td>
+                  <td>{recipient.quantity}</td>
+                  <td>{recipient.latestGrantedAt.toISOString().slice(0, 10)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {registry.items.length === 0 ? <p className="units-management-empty">No recipients found.</p> : null}
+          {registry.totalPages > 1 ? (
+            <nav aria-label="Award registry pages" className="award-pagination">
+              {Array.from({ length: registry.totalPages }, (_, index) => index + 1).map((page) => (
+                <Link key={page} href={`?view=recipients&family=${encodeURIComponent(selectedFamilyId ?? "")}&awardPage=${page}&registrySearch=${encodeURIComponent(query.registrySearch ?? "")}`}>
+                  {page}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+        </section>
+      ) : null}
+
+      {view === "history" ? (
+        <section className="award-dashboard-section" aria-labelledby="history-heading">
+          <div className="award-section-heading">
+            <div>
+              <p className="units-eyebrow">Administrative record</p>
+              <h2 id="history-heading">History</h2>
+            </div>
+          </div>
+          {finalizedBoards.length === 0 ? (
+            <p className="units-management-empty">No finalized boards are recorded.</p>
+          ) : (
+            <div className="award-history-list">
+              {finalizedBoards.map((board) => (
+                <article key={board.id}>
+                  <div>
+                    <strong>Board finalized</strong>
+                    <h3>{board.name}</h3>
+                  </div>
+                  <span>{board.entries.reduce((sum, entry) => sum + entry.quantity, 0)} award instances</span>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
     </main>
   );
 }

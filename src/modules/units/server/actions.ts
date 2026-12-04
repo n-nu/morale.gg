@@ -254,6 +254,7 @@ export async function createAwardAction(data: FormData): Promise<void> {
     description: value(data, "description"),
     imageRef: value(data, "imageRef"),
     sortOrder: value(data, "sortOrder"),
+    possessionPolicy: value(data, "possessionPolicy"),
   }));
 }
 
@@ -267,6 +268,7 @@ export async function updateAwardAction(data: FormData): Promise<void> {
     description: value(data, "description"),
     imageRef: value(data, "imageRef"),
     sortOrder: value(data, "sortOrder"),
+    possessionPolicy: value(data, "possessionPolicy"),
   }));
 }
 

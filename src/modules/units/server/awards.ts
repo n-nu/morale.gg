@@ -379,6 +379,13 @@ export async function listRootAwards(
       possessionPolicy: true,
       imageRef: true,
       sortOrder: true,
+      archivedAt: true,
+      issuingUnit: { select: { id: true, name: true } },
+      variants: {
+        where: { archivedAt: null },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
+        select: { id: true, name: true, imageRef: true, sortOrder: true },
+      },
       _count: { select: { playerGrants: true, unitGrants: true } },
     },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }, { id: "asc" }],
@@ -397,6 +404,7 @@ export async function createRootAward(
     description: unknown;
     imageRef: unknown;
     sortOrder: unknown;
+    possessionPolicy?: unknown;
   },
   dependencies: AwardDependencies = {},
 ) {
@@ -428,6 +436,7 @@ export async function updateRootAward(
     description: unknown;
     imageRef: unknown;
     sortOrder: unknown;
+    possessionPolicy?: unknown;
   },
   dependencies: AwardDependencies = {},
 ) {
@@ -455,6 +464,7 @@ export async function updateRootAward(
           description: award.description,
           imageRef: award.imageRef,
           sortOrder: award.sortOrder,
+          possessionPolicy: award.possessionPolicy,
         },
       });
       return tx.awardDefinition.findUniqueOrThrow({ where: { id: awardId } });
