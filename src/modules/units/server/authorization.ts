@@ -291,7 +291,7 @@ export async function canManageRootAwardCatalog(
 
   return [...snapshot.grants.values()].some((grant) => {
     if (
-      grant.permission !== "MANAGE_AWARDS" ||
+      !["AWARD_CREATION", "MANAGE_AWARDS"].includes(grant.permission) ||
       grant.scope !== "SELF_AND_DESCENDANTS" ||
       grant.membership?.userId !== userId ||
       grant.membership.unitId !== rootUnitId ||
@@ -679,6 +679,30 @@ export function canManageAwards(
   database: AuthorityDatabase = prisma,
 ): Promise<boolean> {
   return hasEffectiveUnitPermission(userId, unitId, "MANAGE_AWARDS", database);
+}
+
+export function canCreateAwards(
+  userId: string,
+  unitId: string,
+  database: AuthorityDatabase = prisma,
+): Promise<boolean> {
+  return hasEffectiveUnitPermission(userId, unitId, "AWARD_CREATION", database);
+}
+
+export function canGrantAwards(
+  userId: string,
+  unitId: string,
+  database: AuthorityDatabase = prisma,
+): Promise<boolean> {
+  return hasEffectiveUnitPermission(userId, unitId, "AWARD_GRANT", database);
+}
+
+export function canRevokeAwards(
+  userId: string,
+  unitId: string,
+  database: AuthorityDatabase = prisma,
+): Promise<boolean> {
+  return hasEffectiveUnitPermission(userId, unitId, "AWARD_REVOCATION", database);
 }
 
 export function canManageRoster(

@@ -136,10 +136,7 @@ export default async function PlayerPage({
       </header>
 
       <PlayerAwardsSection
-        playerId={player.playerId}
         awards={awardData.awards}
-        available={awardData.available}
-        manageableAwardIds={awardData.manageableAwardIds}
         notice={queryValue(query.notice)}
         error={queryValue(query.error)}
       />

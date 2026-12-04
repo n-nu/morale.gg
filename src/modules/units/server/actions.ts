@@ -5,12 +5,28 @@ import { redirect } from "next/navigation";
 
 import { UnitManagementError } from "../validation";
 import {
+  archiveAward,
+  confirmAwardBoard,
+  createAwardBoard,
+  finalizeAwardBoard,
+  configureAwardGrantAuthorities,
+  createAwardCategory,
+  createAwardVariant,
+  deleteAwardCategory,
   createRootAward,
   deleteRootAward,
   grantPlayerAward,
   grantUnitAward,
+  moveAwardToCategory,
+  permanentlyDeleteAward,
+  permanentlyDeleteAwardVariant,
+  reactivateAward,
   removePlayerAward,
   removeUnitAward,
+  revokeAwardGrantInstance,
+  saveAwardBoardEntry,
+  updateAwardCategory,
+  updateAwardVariant,
   updateRootAward,
 } from "./awards";
 import {
@@ -257,6 +273,133 @@ export async function updateAwardAction(data: FormData): Promise<void> {
 export async function deleteAwardAction(data: FormData): Promise<void> {
   const rootUnitId = value(data, "rootUnitId");
   await runUnitAction(rootUnitId, "Award deleted.", () => deleteRootAward(rootUnitId, value(data, "awardId")));
+}
+
+export async function createAwardVariantAction(data: FormData): Promise<void> {
+  const rootUnitId = value(data, "rootUnitId");
+  await runUnitAction(rootUnitId, "Award variant added.", () => createAwardVariant({
+    awardId: value(data, "awardId"),
+    name: value(data, "name"),
+    imageRef: value(data, "imageRef"),
+    description: value(data, "description"),
+    sortOrder: value(data, "sortOrder"),
+  }));
+}
+
+export async function updateAwardVariantAction(data: FormData): Promise<void> {
+  const rootUnitId = value(data, "rootUnitId");
+  await runUnitAction(rootUnitId, "Award variant saved.", () => updateAwardVariant({
+    variantId: value(data, "variantId"),
+    name: value(data, "name"),
+    imageRef: value(data, "imageRef"),
+    description: value(data, "description"),
+    sortOrder: value(data, "sortOrder"),
+  }));
+}
+
+export async function createAwardCategoryAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award category added.", () => createAwardCategory({
+    unitId,
+    name: value(data, "name"),
+    sortOrder: value(data, "sortOrder"),
+  }));
+}
+
+export async function updateAwardCategoryAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award category saved.", () => updateAwardCategory({
+    unitId,
+    categoryId: value(data, "categoryId"),
+    name: value(data, "name"),
+    sortOrder: value(data, "sortOrder"),
+  }));
+}
+
+export async function deleteAwardCategoryAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award category deleted; Awards moved to Uncategorized.", () =>
+    deleteAwardCategory(unitId, value(data, "categoryId")));
+}
+
+export async function moveAwardToCategoryAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award category updated.", () => moveAwardToCategory({
+    unitId,
+    awardId: value(data, "awardId"),
+    categoryId: value(data, "categoryId"),
+  }));
+}
+
+export async function configureAwardGrantAuthoritiesAction(data: FormData): Promise<void> {
+  const rootUnitId = value(data, "rootUnitId");
+  await runUnitAction(rootUnitId, "Award granting policy saved.", () => configureAwardGrantAuthorities({
+    awardId: value(data, "awardId"),
+    grantPolicy: value(data, "grantPolicy"),
+    authorityUnitIds: data.getAll("authorityUnitId").map((item) => typeof item === "string" ? item : ""),
+  }));
+}
+
+export async function permanentlyDeleteAwardVariantAction(data: FormData): Promise<void> {
+  const rootUnitId = value(data, "rootUnitId");
+  await runUnitAction(rootUnitId, "Award variant permanently deleted.", () =>
+    permanentlyDeleteAwardVariant(value(data, "variantId")));
+}
+
+export async function permanentlyDeleteAwardAction(data: FormData): Promise<void> {
+  const rootUnitId = value(data, "rootUnitId");
+  await runUnitAction(rootUnitId, "Award permanently deleted.", () =>
+    permanentlyDeleteAward(value(data, "awardId")));
+}
+
+export async function archiveAwardAction(data: FormData): Promise<void> {
+  const rootUnitId = value(data, "rootUnitId");
+  await runUnitAction(rootUnitId, "Award archived.", () =>
+    archiveAward(value(data, "awardId")));
+}
+
+export async function reactivateAwardAction(data: FormData): Promise<void> {
+  const rootUnitId = value(data, "rootUnitId");
+  await runUnitAction(rootUnitId, "Award reactivated.", () =>
+    reactivateAward(value(data, "awardId")));
+}
+
+export async function createAwardBoardAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award Board draft created.", () =>
+    createAwardBoard({ unitId, name: value(data, "name") }));
+}
+
+export async function saveAwardBoardEntryAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award Board entry saved.", () =>
+    saveAwardBoardEntry({
+      boardId: value(data, "boardId"),
+      playerId: value(data, "playerId"),
+      unitId: value(data, "recipientUnitId"),
+      awardId: value(data, "awardId"),
+      variantId: value(data, "variantId"),
+      quantity: value(data, "quantity"),
+      exclusiveReplacement: value(data, "exclusiveReplacement") === "true",
+    }));
+}
+
+export async function confirmAwardBoardAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award Board confirmed.", () =>
+    confirmAwardBoard(value(data, "boardId")));
+}
+
+export async function finalizeAwardBoardAction(data: FormData): Promise<void> {
+  const unitId = value(data, "unitId");
+  await runUnitAction(unitId, "Award Board finalized and distributed.", () =>
+    finalizeAwardBoard(value(data, "boardId")));
+}
+
+export async function revokeAwardGrantInstanceAction(data: FormData): Promise<void> {
+  const rootUnitId = value(data, "rootUnitId");
+  await runUnitAction(rootUnitId, "Grant instance revoked.", () =>
+    revokeAwardGrantInstance(value(data, "grantId"), value(data, "reason")));
 }
 
 export async function grantUnitAwardAction(data: FormData): Promise<void> {
