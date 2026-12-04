@@ -139,6 +139,9 @@ export default async function PlayerPage({
         awards={awardData.awards}
         notice={queryValue(query.notice)}
         error={queryValue(query.error)}
+        playerId={player.playerId}
+        available={awardData.available}
+        manageableAwardIds={awardData.manageableAwardIds}
       />
 
       <section className="mt-7" aria-labelledby="statistics-heading">

@@ -196,7 +196,8 @@ test("public Award sections render empty states, accessible descriptions, and sc
   assert.match(playerHtml, /bg-transparent/);
   assert.doesNotMatch(playerHtml, /rounded-full border border-edge-strong/);
   assert.match(playerHtml, /For bravery/);
-  assert.doesNotMatch(playerHtml, /Remove Award|Manage Awards|Grant Award|name="playerId"/);
+  assert.match(playerHtml, /Manage Awards/);
+  assert.match(playerHtml, /Remove Valor/);
 
   const missingImageHtml = renderToStaticMarkup(<PlayerAwardsSection
     playerId="player-stable-id"
@@ -225,7 +226,8 @@ test("public Award sections render empty states, accessible descriptions, and sc
     manageableAwardIds={[assigned.id]}
   />);
   assert.match(scopedHtml, /Other Root Award Award details/);
-  assert.doesNotMatch(scopedHtml, /Remove Valor|Remove Other Root Award|Grant Award/);
+  assert.match(scopedHtml, /Remove Valor/);
+  assert.doesNotMatch(scopedHtml, /Remove Other Root Award|Grant Award/);
 
   const orphanedPlayerHtml = renderToStaticMarkup(<PlayerAwardsSection
     playerId="former-player"
@@ -342,7 +344,7 @@ test("manageable members get grant, revoke, level, and confirmed end-access cont
 
   assert.match(html, /Manage access/);
   assert.match(html, /Manage roster<\/strong><code>MANAGE_ROSTER<\/code>/);
-  assert.match(html, /This Unit and direct children/);
+  assert.match(html, /This Unit and immediate children/);
   assert.match(html, /Structural anchor at this Unit/);
   assert.match(html, /Revoked 2026-09-10/);
   assert.equal((html.match(/>Revoke</g) ?? []).length, 2, "only active grants are revocable");

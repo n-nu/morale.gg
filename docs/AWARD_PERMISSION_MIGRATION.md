@@ -65,3 +65,16 @@ FROM "AwardBoard"
 GROUP BY status
 ORDER BY status;
 ```
+
+## Acceptance Verification
+
+- Clean disposable migration chain: all 37 migrations applied successfully.
+- Populated disposable database: demo reset and reader smoke verification passed.
+- Populated backfill fixtures verified:
+  - complete legacy capability sets produce `MANAGE_AWARDS`;
+  - partial legacy assignments produce `AWARD_BOARD` only;
+  - revoked legacy source assignments produce no comprehensive or board grant.
+- Production build passed after the build script began loading `.env` before Prisma generate.
+- Full server/domain suite: 267 tests passed.
+- Full presentation suite: 64 tests passed.
+- Browser acceptance: 3 Award catalog, board-only, and medal presentation tests passed.

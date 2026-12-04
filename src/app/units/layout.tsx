@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { isUnitsDemoMode } from "@/modules/units/server/demo";
 import "./units.css";
+import { isUnitsDemoMode } from "@/modules/units/server/demo";
 
 export const metadata: Metadata = {
   title: "Units | morale.gg",

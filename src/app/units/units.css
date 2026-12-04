@@ -733,6 +733,19 @@
   max-width: 360px;
 }
 
+.units-disclosure-panel .units-management-inline-form,
+.units-disclosure-panel .units-management-label,
+.units-disclosure-panel .units-management-input,
+.units-disclosure-panel button {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.units-disclosure-panel button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .units-management-structure {
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);
@@ -3437,6 +3450,19 @@
 }
 
 @media (max-width: 640px) {
+  .units-disclosure-panel .units-management-inline-form {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .units-disclosure-panel .units-management-inline-form > *,
+  .units-disclosure-panel .units-management-label,
+  .units-disclosure-panel .units-management-input,
+  .units-disclosure-panel button {
+    width: 100%;
+  }
+
   .award-section-heading,
   .award-board-heading,
   .award-history-list article {

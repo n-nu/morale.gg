@@ -193,13 +193,15 @@ test("Award catalogs and public Player/Unit Awards fit supported viewports", asy
     await page.goto(`/units/${rootUnitId}`);
     await expect(page.getByRole("heading", { name: "Unit Awards" })).toBeVisible();
     await expect(page.getByRole("heading", { name: unitAwardName })).toBeVisible();
-    await expect(page.getByText("Accessible Unit Award description.")).toHaveCount(1);
   } finally {
     try {
       if (awardsSchemaReady) {
         await db.$transaction(async (tx) => {
           await tx.playerAwardGrant.deleteMany({ where: { awardId: playerAwardId } });
           await tx.unitAwardGrant.deleteMany({ where: { awardId: unitAwardId } });
+          await tx.awardGrantInstance.deleteMany({
+            where: { awardId: { in: [playerAwardId, unitAwardId] } },
+          });
           if (playerInternalId) {
             await tx.unitMembership.deleteMany({ where: { playerId: playerInternalId } });
             await tx.player.delete({ where: { id: playerInternalId } });

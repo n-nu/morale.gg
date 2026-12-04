@@ -864,16 +864,19 @@ export async function getPlayerAwardManagementData(
     })),
   )).filter(({ allowed }) => allowed).map(({ rootUnitId }) => rootUnitId);
   const assignedIds = new Set(awards.map(({ id }) => id));
+  const manageableAvailable = availableAwards.filter(({ id, rootUnitId }) =>
+    !assignedIds.has(id) && rootUnitIds.includes(rootUnitId));
+  const manageableAssigned = awards
+    .filter(({ rootUnitId }) => (
+      rootUnitIds.includes(rootUnitId)
+      || (!memberships.some((membership) => membership.rootUnitId === rootUnitId)
+        && cleanupRootUnitIds.includes(rootUnitId))
+    ))
+    .map(({ id }) => id);
   return {
     awards,
     available: availableAwards.filter(({ id }) => !assignedIds.has(id)),
-    manageableAwardIds: awards
-      .filter(({ rootUnitId }) => (
-        rootUnitIds.includes(rootUnitId)
-        || (!memberships.some((membership) => membership.rootUnitId === rootUnitId)
-          && cleanupRootUnitIds.includes(rootUnitId))
-      ))
-      .map(({ id }) => id),
+    manageableAwardIds: [...manageableAssigned, ...manageableAvailable.map(({ id }) => id)],
   };
 }
 
@@ -883,19 +886,7 @@ async function requireUnitAwardAccess(
   database: AwardDatabase,
 ) {
   if (!(await canManageAwards(userId, unitId, database))) {
-    const unitForOwner = await database.unit.findUnique({
-      where: { id: unitId },
-      select: { rootUnitId: true, commanderUserId: true },
-    });
-    const rootForOwner = unitForOwner?.rootUnitId
-      ? await database.unit.findUnique({
-        where: { id: unitForOwner.rootUnitId },
-        select: { commanderUserId: true },
-      })
-      : null;
-    if (!rootForOwner || rootForOwner.commanderUserId !== userId) {
-      throw new UnitManagementError("You are not authorized to manage Awards for this Unit.");
-    }
+    throw new UnitManagementError("You are not authorized to manage Awards for this Unit.");
   }
   const unit = await database.unit.findUnique({
     where: { id: unitId },
@@ -981,13 +972,7 @@ async function requirePlayerAwardAccess(
       await canManageAwards(userId, id, database)),
   );
   if (!authorized.some(Boolean)) {
-    const root = await database.unit.findUnique({
-      where: { id: rootUnitId },
-      select: { commanderUserId: true },
-    });
-    if (!root || root.commanderUserId !== userId) {
-      throw new UnitManagementError("Manage Awards for a Unit this Player currently belongs to.");
-    }
+    throw new UnitManagementError("Manage Awards for a Unit this Player currently belongs to.");
   }
   return memberships[0]?.id;
 }
@@ -1007,7 +992,7 @@ async function requirePlayerAwardRemovalAccess(
       select: { id: true },
     });
   if (memberships.length === 0) {
-    if (await canManageAwards(userId, rootUnitId, database)) return;
+    if (await canManageRootAwardCatalog(userId, rootUnitId, database)) return;
     throw new UnitManagementError(
       "Only the RootUnit owner or a full-root Award manager can remove an orphaned Player Award.",
     );
@@ -1017,13 +1002,7 @@ async function requirePlayerAwardRemovalAccess(
       await canManageAwards(userId, id, database)),
   );
   if (!authorized.some(Boolean)) {
-    const root = await database.unit.findUnique({
-      where: { id: rootUnitId },
-      select: { commanderUserId: true },
-    });
-    if (!root || root.commanderUserId !== userId) {
-      throw new UnitManagementError("Manage Awards for a Unit this Player currently belongs to.");
-    }
+    throw new UnitManagementError("Manage Awards for a Unit this Player currently belongs to.");
   }
 }
 
@@ -1117,6 +1096,15 @@ export async function removeUnitAward(
   return db.$transaction(async (tx) => {
     const userId = await requireUser(getUserId);
     const unit = await requireUnitAwardAccess(userId, unitId, tx);
+    const award = await tx.awardDefinition.findFirst({
+      where: { id: awardId, category: "UNIT", rootUnitId: unit.rootUnitId },
+      select: { id: true, rootUnitId: true, issuingUnitId: true },
+    });
+    if (!award) throw new UnitManagementError("Unit Award not found.");
+    const issuingUnitId = award.issuingUnitId ?? award.rootUnitId;
+    if (!(await canManageAwards(userId, issuingUnitId, tx))) {
+      throw new UnitManagementError("Only issuing-authority MANAGE_AWARDS may revoke this Unit Award.");
+    }
     const result = await tx.unitAwardGrant.deleteMany({
       where: {
         unitId,
@@ -1236,9 +1224,13 @@ export async function removePlayerAward(
     const userId = await requireUser(getUserId);
     const award = await tx.awardDefinition.findFirst({
       where: { id: awardId, category: "PLAYER" },
-      select: { id: true, rootUnitId: true },
+      select: { id: true, rootUnitId: true, issuingUnitId: true },
     });
     if (!award) throw new UnitManagementError("Player Award not found.");
+    const issuingUnitId = award.issuingUnitId ?? award.rootUnitId;
+    if (!(await canManageAwards(userId, issuingUnitId, tx))) {
+      throw new UnitManagementError("Only issuing-authority MANAGE_AWARDS may revoke this Player Award.");
+    }
     await requirePlayerAwardRemovalAccess(userId, playerId, award.rootUnitId, tx, getPlayerUnitIds);
     const result = await tx.playerAwardGrant.deleteMany({
       where: { playerId, awardId },
@@ -1567,6 +1559,9 @@ export async function finalizeAwardBoard(
         qualifyingUnitId = recipient.id;
       }
       if (!qualifyingUnitId) throw new UnitManagementError("Award recipient is invalid.");
+      if (!(await canManageAwards(userId, qualifyingUnitId, tx))) {
+        throw new UnitManagementError("MANAGE_AWARDS authority is required at the recipient Unit.");
+      }
 
       await requireAwardGrantPolicyAccess(
         userId,

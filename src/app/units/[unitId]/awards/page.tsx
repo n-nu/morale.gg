@@ -148,8 +148,12 @@ export default async function AwardsDashboard({
           {canGrant || canBoard ? (
             <li><Link href={`?view=boards`} aria-current={view === "boards" ? "page" : undefined}>Award Boards</Link></li>
           ) : null}
-          <li><Link href={`?view=recipients`} aria-current={view === "recipients" ? "page" : undefined}>Recipients</Link></li>
-          <li><Link href={`?view=history`} aria-current={view === "history" ? "page" : undefined}>History</Link></li>
+          {(canCreate || canGrant) ? (
+            <li><Link href={`?view=recipients`} aria-current={view === "recipients" ? "page" : undefined}>Recipients</Link></li>
+          ) : null}
+          {(canCreate || canGrant) ? (
+            <li><Link href={`?view=history`} aria-current={view === "history" ? "page" : undefined}>History</Link></li>
+          ) : null}
         </ul>
       </nav>
 
@@ -548,7 +552,7 @@ export default async function AwardsDashboard({
         </section>
       ) : null}
 
-      {view === "recipients" ? (
+      {view === "recipients" && (canCreate || canGrant) ? (
         <section className="award-dashboard-section" aria-labelledby="recipients-heading">
           <div className="award-section-heading">
             <div>
@@ -622,7 +626,7 @@ export default async function AwardsDashboard({
         </section>
       ) : null}
 
-      {view === "history" ? (
+      {view === "history" && (canCreate || canGrant) ? (
         <section className="award-dashboard-section" aria-labelledby="history-heading">
           <div className="award-section-heading">
             <div>

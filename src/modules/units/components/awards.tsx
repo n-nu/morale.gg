@@ -1,6 +1,11 @@
 import Image from "next/image";
 
 import { PlayerAwardMedal } from "./player-award-medal";
+import { PlayerAwardManagement } from "./player-award-management";
+import {
+  grantPlayerAwardAction,
+  removePlayerAwardAction,
+} from "../server/actions";
 
 export type AwardView = {
   id: string;
@@ -77,7 +82,10 @@ export function PlayerAwardsSection(props: {
   available?: AwardView[];
   manageableAwardIds?: string[];
 }) {
-  const { awards, notice, error } = props;
+  const { awards, notice, error, playerId, available = [], manageableAwardIds = [] } = props;
+  const manageableAwards = awards.filter((award) => manageableAwardIds.includes(award.id));
+  const manageableAvailable = available.filter((award) => manageableAwardIds.includes(award.id));
+  const canManage = Boolean(playerId) && (manageableAwards.length > 0 || manageableAvailable.length > 0);
   return (
     <section className="mt-4" aria-labelledby="player-awards-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -95,6 +103,34 @@ export function PlayerAwardsSection(props: {
           ))}
         </ul>
       )}
+      {canManage ? (
+        <PlayerAwardManagement>
+          {manageableAwards.map((award) => (
+            <form key={`remove-${award.id}`} action={removePlayerAwardAction} className="units-management-inline-form">
+              <input type="hidden" name="playerId" value={playerId} />
+              <input type="hidden" name="awardId" value={award.id} />
+              <button className="units-management-button" type="submit" aria-label={`Remove ${award.name}`}>
+                Remove {award.name}
+              </button>
+            </form>
+          ))}
+          {manageableAvailable.length > 0 ? (
+            <form action={grantPlayerAwardAction} className="units-management-inline-form">
+              <input type="hidden" name="playerId" value={playerId} />
+              <label className="units-management-label">
+                Player Award
+                <select className="units-management-input" name="awardId" required defaultValue="">
+                  <option value="" disabled>Select Award</option>
+                  {manageableAvailable.map((award) => (
+                    <option key={award.id} value={award.id}>{award.name}</option>
+                  ))}
+                </select>
+              </label>
+              <button className="units-management-button" type="submit">Grant Award</button>
+            </form>
+          ) : null}
+        </PlayerAwardManagement>
+      ) : null}
     </section>
   );
 }
