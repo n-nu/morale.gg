@@ -213,6 +213,10 @@ memberships, grants, revocation, delegation lineage, and scope at decision time;
 Commander status does not bypass operational grants. `components/unit-links.tsx`
 renders reusable hierarchy links. Route adapters and route-specific states live
 in `src/app/units/`.
+The Awards dashboard is `/units/[unitId]/awards`. It integrates Award Library,
+Award Boards, Award Statistics, and Award Registry views. Direct profile/Unit
+handout controls are no longer the distribution interface.
+
 `server/awards.ts` owns Award definitions, category-specific ordering, current
 Player/Unit grant reads and writes, derived recipient counts, and the
 Players-to-Units scope check. `components/player-award-medal.tsx` provides the

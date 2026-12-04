@@ -10,6 +10,9 @@ export class UnitManagementError extends Error {
 const permissions = new Set<Permission>([
   "MANAGE_UNIT",
   "MANAGE_AWARDS",
+  "AWARD_CREATION",
+  "AWARD_GRANT",
+  "AWARD_REVOCATION",
   "MANAGE_STRUCTURE",
   "MANAGE_ROSTER",
   "REQUEST_EVENT_PARTICIPATION",

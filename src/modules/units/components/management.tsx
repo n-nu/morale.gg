@@ -69,6 +69,9 @@ const buttonClass = "units-management-button";
 const permissionLabels: Record<Permission, string> = {
   MANAGE_UNIT: "Manage Unit",
   MANAGE_AWARDS: "Manage Awards",
+  AWARD_CREATION: "Create Awards",
+  AWARD_GRANT: "Grant Awards",
+  AWARD_REVOCATION: "Revoke Awards",
   MANAGE_STRUCTURE: "Manage structure",
   MANAGE_ROSTER: "Manage roster",
   REQUEST_EVENT_PARTICIPATION: "Request Event participation",
@@ -206,6 +209,9 @@ export function UnitManagementHeader({ unit }: { unit: ManagementHeaderUnit }) {
       </dl>
 
       <nav className="units-management-header-actions" aria-label="Unit shortcuts">
+        <Link href={`/units/${encodeURIComponent(unit.id)}/awards`} className="units-management-link">
+          Awards Dashboard
+        </Link>
         <Link href={`/units/${encodeURIComponent(unit.id)}#roster-heading`} className="units-management-link">
           Manage roster
         </Link>

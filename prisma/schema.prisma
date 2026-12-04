@@ -29,6 +29,8 @@ model User {
   communityAdministratorAssignments CommunityAdministratorAssignment[]
   communityAdministratorActions CommunityModerationAction[] @relation("ModerationActor")
   moderationRegistryEntries PlayerModerationRegistryEntry[]
+  createdAwardBoards AwardBoard[] @relation("AwardBoardCreator")
+  finalizedAwardBoards AwardBoard[] @relation("AwardBoardFinalizer")
 }
 
 model CommunityAdministratorAssignment {
@@ -264,6 +266,8 @@ model Unit {
     imageRef        String?
     discordInvite   String?
     groupLink       String?
+    inactiveAt      DateTime?
+    dissolvedAt     DateTime?
   parentId        String?
   parent          Unit?     @relation("UnitHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
   children        Unit[]    @relation("UnitHierarchy")
@@ -276,6 +280,14 @@ model Unit {
   eventParticipations EventParticipation[]
   playerMemberships UnitMembership[]
   unitAwardGrants UnitAwardGrant[]
+  awardOrganizationCategories AwardOrganizationCategory[]
+  issuedAwards AwardDefinition[] @relation("AwardIssuingUnit")
+  awardGrantAuthorities AwardGrantAuthority[] @relation("AwardGrantAuthorityUnit")
+  awardGrantInstances AwardGrantInstance[] @relation("AwardGrantInstanceUnit")
+  issuedAwardGrantInstances AwardGrantInstance[] @relation("AwardGrantInstanceIssuer")
+  recipientAwardGrantInstances AwardGrantInstance[] @relation("AwardGrantInstanceRecipient")
+  awardBoards AwardBoard[] @relation("AwardBoardUnit")
+  awardBoardRecipientEntries AwardBoardEntry[] @relation("AwardBoardRecipientUnit")
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -297,6 +309,8 @@ model Player {
   auditRoles       AuditRoleAssignment[]
   commandedEventGroups EventCommandGroup[] @relation("EventGroupCommander")
   awardGrants      PlayerAwardGrant[]
+  awardGrantInstances AwardGrantInstance[]
+  awardBoardEntries AwardBoardEntry[]
   blacklistRecords PlayerBlacklist[]
   moderationNotes  PlayerModerationNote[]
   invalidations    PlayerEventInvalidation[]
@@ -514,6 +528,44 @@ enum AwardCategory {
   UNIT
 }
 
+enum AwardGrantPolicy {
+  DELEGATED
+  ISSUER_CONTROLLED
+  CUSTOM_AUTHORITIES
+}
+
+enum AwardGrantStatus {
+  ACTIVE
+  REVOKED
+  SUPERSEDED
+}
+
+enum AwardPossessionPolicy {
+  COLLECTIBLE
+  EXCLUSIVE
+  REPEATABLE
+}
+
+enum AwardBoardStatus {
+  DRAFT
+  CONFIRMED
+  FINALIZED
+}
+
+model AwardOrganizationCategory {
+  id          String            @id @default(cuid())
+  unitId      String
+  name        String
+  sortOrder   Int               @default(0)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  unit        Unit              @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  awards      AwardDefinition[]
+
+  @@unique([unitId, name])
+  @@index([unitId, sortOrder, name])
+}
+
 model AwardDefinition {
   id          String   @id @default(cuid())
   rootUnitId  String
@@ -522,14 +574,129 @@ model AwardDefinition {
   description String?
   imageRef    String?
   sortOrder   Int      @default(0)
+  issuingUnitId String?
+  organizationCategoryId String?
+  grantPolicy AwardGrantPolicy @default(DELEGATED)
+  archivedAt  DateTime?
+  inactiveAt  DateTime?
+  possessionPolicy AwardPossessionPolicy @default(COLLECTIBLE)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   rootUnit    RootUnit         @relation(fields: [rootUnitId], references: [unitId], onDelete: Restrict)
+  issuingUnit Unit?            @relation("AwardIssuingUnit", fields: [issuingUnitId], references: [id], onDelete: Restrict)
+  organizationCategory AwardOrganizationCategory? @relation(fields: [organizationCategoryId], references: [id], onDelete: SetNull)
   playerGrants PlayerAwardGrant[]
   unitGrants  UnitAwardGrant[]
+  variants    AwardVariant[]
+  grantAuthorities AwardGrantAuthority[]
+  grantInstances AwardGrantInstance[]
+  boardEntries AwardBoardEntry[]
 
   @@unique([rootUnitId, category, name])
   @@index([rootUnitId, category, sortOrder, name])
+  @@index([issuingUnitId, organizationCategoryId, sortOrder])
+}
+
+model AwardVariant {
+  id        String   @id @default(cuid())
+  awardId   String
+  name      String
+  imageRef  String?
+  description String?
+  sortOrder Int      @default(0)
+  archivedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  award     AwardDefinition @relation(fields: [awardId], references: [id], onDelete: Cascade)
+  grantInstances AwardGrantInstance[]
+  boardEntries AwardBoardEntry[]
+
+  @@unique([awardId, name])
+  @@index([awardId, sortOrder, name])
+}
+
+model AwardGrantAuthority {
+  id        String   @id @default(cuid())
+  awardId   String
+  unitId    String
+  createdAt DateTime @default(now())
+  award     AwardDefinition @relation(fields: [awardId], references: [id], onDelete: Cascade)
+  unit      Unit @relation("AwardGrantAuthorityUnit", fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@unique([awardId, unitId])
+  @@index([unitId])
+}
+
+model AwardGrantInstance {
+  id            String           @id @default(cuid())
+  awardId       String
+  variantId     String
+  playerId      String?
+  unitId        String?
+  issuingUnitId String
+  recipientUnitId String?
+  grantedAt     DateTime         @default(now())
+  status        AwardGrantStatus @default(ACTIVE)
+  revokedAt     DateTime?
+  revokedByUserId String?
+  supersededAt  DateTime?
+  supersededByGrantId String?
+  citation      String?
+  privateCitation String?
+  award         AwardDefinition  @relation(fields: [awardId], references: [id], onDelete: Cascade)
+  variant       AwardVariant     @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  player        Player?          @relation(fields: [playerId], references: [playerId], onDelete: Restrict)
+  unit          Unit?            @relation("AwardGrantInstanceUnit", fields: [unitId], references: [id], onDelete: Restrict)
+  issuingUnit   Unit             @relation("AwardGrantInstanceIssuer", fields: [issuingUnitId], references: [id], onDelete: Restrict)
+  recipientUnit Unit?            @relation("AwardGrantInstanceRecipient", fields: [recipientUnitId], references: [id], onDelete: Restrict)
+
+  @@index([awardId, status, grantedAt])
+  @@index([variantId, status, grantedAt])
+  @@index([playerId, status, grantedAt])
+  @@index([unitId, status, grantedAt])
+  @@index([recipientUnitId, grantedAt])
+  @@index([issuingUnitId, grantedAt])
+}
+
+model AwardBoard {
+  id          String           @id @default(cuid())
+  unitId      String
+  name        String
+  status      AwardBoardStatus @default(DRAFT)
+  createdByUserId String
+  finalizedByUserId String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  finalizedAt DateTime?
+  unit        Unit             @relation("AwardBoardUnit", fields: [unitId], references: [id], onDelete: Restrict)
+  createdBy   User             @relation("AwardBoardCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  finalizedBy User?            @relation("AwardBoardFinalizer", fields: [finalizedByUserId], references: [id], onDelete: Restrict)
+  entries     AwardBoardEntry[]
+
+  @@index([unitId, status, updatedAt])
+  @@index([createdByUserId])
+}
+
+model AwardBoardEntry {
+  id          String   @id @default(cuid())
+  boardId     String
+  playerId    String?
+  unitId      String?
+  awardId     String
+  variantId   String
+  quantity    Int      @default(1)
+  exclusiveReplacement Boolean @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  board       AwardBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  award       AwardDefinition @relation(fields: [awardId], references: [id], onDelete: Restrict)
+  variant     AwardVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  player      Player? @relation(fields: [playerId], references: [playerId], onDelete: Restrict)
+  recipientUnit Unit? @relation("AwardBoardRecipientUnit", fields: [unitId], references: [id], onDelete: Restrict)
+
+  @@index([boardId, awardId])
+  @@index([playerId])
+  @@index([unitId])
 }
 
 model PlayerAwardGrant {
@@ -676,6 +843,9 @@ model CommunityModerationAction {
 enum Permission {
   MANAGE_UNIT
   MANAGE_AWARDS
+  AWARD_CREATION
+  AWARD_GRANT
+  AWARD_REVOCATION
   MANAGE_STRUCTURE
   MANAGE_ROSTER
   REQUEST_EVENT_PARTICIPATION
