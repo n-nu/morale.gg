@@ -175,8 +175,8 @@ test("public Award sections render empty states, accessible descriptions, and sc
   assert.match(playerHtml, /Player Awards/);
   assert.match(playerHtml, /role="status"/);
   assert.match(playerHtml, /role="alert"/);
-  assert.match(playerHtml, /aria-label="Player medals"/);
-  assert.match(playerHtml, /aria-label="Valor medal details"/);
+  assert.match(playerHtml, /aria-label="Player Awards"/);
+  assert.match(playerHtml, /aria-label="Valor Award details"/);
   assert.match(playerHtml, /aria-expanded="false"/);
   assert.match(playerHtml, /aria-hidden="true"/);
   assert.match(playerHtml, /src="\/awards\/valor.png"/);
@@ -204,7 +204,7 @@ test("public Award sections render empty states, accessible descriptions, and sc
     available={[]}
     manageableAwardIds={[]}
   />);
-  assert.match(missingImageHtml, /aria-label="Valor medal details"/);
+  assert.match(missingImageHtml, /aria-label="Valor Award details"/);
   assert.match(missingImageHtml, /border border-edge bg-surface-2/);
   assert.doesNotMatch(missingImageHtml, /Manage Awards|Grant Award|Remove Award/);
 
@@ -224,7 +224,7 @@ test("public Award sections render empty states, accessible descriptions, and sc
     available={[]}
     manageableAwardIds={[assigned.id]}
   />);
-  assert.match(scopedHtml, /Other Root Award medal details/);
+  assert.match(scopedHtml, /Other Root Award Award details/);
   assert.doesNotMatch(scopedHtml, /Remove Valor|Remove Other Root Award|Grant Award/);
 
   const orphanedPlayerHtml = renderToStaticMarkup(<PlayerAwardsSection

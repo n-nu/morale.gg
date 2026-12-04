@@ -157,7 +157,7 @@ export function PlayerAwardMedal({ award, children }: PlayerAwardMedalProps) {
     >
       <button
         type="button"
-        aria-label={`${award.name} medal details`}
+        aria-label={`${award.name} Award details`}
         aria-expanded={isOpen}
         aria-controls={detailsId}
         onClick={handleClick}

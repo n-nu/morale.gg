@@ -127,8 +127,8 @@ test("Award catalogs and public Player/Unit Awards fit supported viewports", asy
 
     await page.goto(`/players/${encodeURIComponent(playerId)}`);
     await expect(page.getByRole("heading", { name: "Player Awards" })).toBeVisible();
-    const playerMedal = page.getByRole("button", { name: `${playerAwardName} medal details` });
-    const medalDescription = page.getByRole("list", { name: "Player medals" })
+    const playerMedal = page.getByRole("button", { name: `${playerAwardName} Award details` });
+    const medalDescription = page.getByRole("list", { name: "Player Awards" })
       .getByText("Accessible Player Award description.");
     await expect(playerMedal).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("heading", { name: playerAwardName })).toBeHidden();

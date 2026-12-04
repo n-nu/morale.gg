@@ -32,7 +32,7 @@ import { getUnitManagementData } from "@/modules/units/server/queries";
 
 export const dynamic = "force-dynamic";
 
-type DashboardView = "medals" | "boards" | "recipients" | "history";
+type DashboardView = "awards" | "boards" | "recipients" | "history";
 
 export default async function AwardsDashboard({
   params,
@@ -44,7 +44,7 @@ export default async function AwardsDashboard({
     family?: string;
     awardPage?: string;
     registrySearch?: string;
-    medalSearch?: string;
+    awardSearch?: string;
     archived?: string;
   }>;
 }) {
@@ -89,15 +89,15 @@ export default async function AwardsDashboard({
   const view: DashboardView =
     query.view === "boards" || query.view === "recipients" || query.view === "history"
       ? query.view
-      : "medals";
+      : "awards";
 
-  const medalSearch = (query.medalSearch ?? "").trim().toLowerCase();
+  const awardSearch = (query.awardSearch ?? "").trim().toLowerCase();
   const showArchived = query.archived === "true";
   const visibleFamilies = families.filter((family) => {
     if (!showArchived && family.archivedAt) return false;
-    if (!medalSearch) return true;
-    return family.name.toLowerCase().includes(medalSearch)
-      || family.description?.toLowerCase().includes(medalSearch);
+    if (!awardSearch) return true;
+    return family.name.toLowerCase().includes(awardSearch)
+      || family.description?.toLowerCase().includes(awardSearch);
   });
   const playerFamilies = visibleFamilies.filter((family) => family.category === "PLAYER");
   const unitFamilies = visibleFamilies.filter((family) => family.category === "UNIT");
@@ -109,13 +109,13 @@ export default async function AwardsDashboard({
       <nav aria-label="Breadcrumb" className="units-back">
         <Link href={`/units/${encodeURIComponent(unitId)}/manage`}>Unit management</Link>
         <span aria-hidden="true"> / </span>
-        <span>Medals</span>
+        <span>Awards</span>
       </nav>
 
       <header className="units-management-header award-dashboard-header">
         <div>
           <p className="units-eyebrow">Award administration</p>
-          <h1>Medals Dashboard</h1>
+          <h1>Awards Dashboard</h1>
           <p className="units-management-subtitle">{unit.name}</p>
         </div>
         {unit.parent ? (
@@ -128,32 +128,32 @@ export default async function AwardsDashboard({
         ) : null}
       </header>
 
-      <nav className="units-management-nav award-dashboard-nav" aria-label="Medal dashboard sections">
+      <nav className="units-management-nav award-dashboard-nav" aria-label="Award dashboard sections">
         <ul>
           {canCreate ? (
-            <li><Link href={`?view=medals`} aria-current={view === "medals" ? "page" : undefined}>Manage Medals</Link></li>
+            <li><Link href={`?view=awards`} aria-current={view === "awards" ? "page" : undefined}>Manage Awards</Link></li>
           ) : null}
           {canGrant ? (
-            <li><Link href={`?view=boards`} aria-current={view === "boards" ? "page" : undefined}>Award Medals</Link></li>
+            <li><Link href={`?view=boards`} aria-current={view === "boards" ? "page" : undefined}>Grant Awards</Link></li>
           ) : null}
           <li><Link href={`?view=recipients`} aria-current={view === "recipients" ? "page" : undefined}>Recipients</Link></li>
           <li><Link href={`?view=history`} aria-current={view === "history" ? "page" : undefined}>History</Link></li>
         </ul>
       </nav>
 
-      {view === "medals" && canCreate ? (
-        <section className="award-dashboard-section" aria-labelledby="manage-medals-heading">
+      {view === "awards" && canCreate ? (
+        <section className="award-dashboard-section" aria-labelledby="manage-awards-heading">
           <div className="award-section-heading">
             <div>
-              <p className="units-eyebrow">Medal library</p>
-              <h2 id="manage-medals-heading">Manage Medals</h2>
+              <p className="units-eyebrow">Award library</p>
+              <h2 id="manage-awards-heading">Manage Awards</h2>
             </div>
             <details className="award-create-panel">
-              <summary className="units-management-button">Create Medal</summary>
+              <summary className="units-management-button">Create Award</summary>
               <form action={createAwardAction} className="award-create-form">
                 <input type="hidden" name="rootUnitId" value={rootUnitId} />
                 <input type="hidden" name="sortOrder" value={families.length + 1} />
-                <label className="units-management-label">Medal name
+                <label className="units-management-label">Award name
                   <input className="units-management-input" name="name" required maxLength={100} />
                 </label>
                 <label className="units-management-label">Recipient type
@@ -170,7 +170,7 @@ export default async function AwardsDashboard({
                 </label>
                 <label className="units-management-label">Award rules
                   <select className="units-management-input" name="possessionPolicy" defaultValue="COLLECTIBLE">
-                    <option value="COLLECTIBLE">Unique: hold only one of this medal</option>
+                    <option value="COLLECTIBLE">Unique: hold only one of this Award</option>
                     <option value="EXCLUSIVE">Exclusive: only one variant at a time</option>
                     <option value="REPEATABLE">Repeatable: hold multiple copies</option>
                   </select>
@@ -180,19 +180,19 @@ export default async function AwardsDashboard({
                     <option value={unitId}>{unit.name}</option>
                   </select>
                 </label>
-                <button className="units-management-button" type="submit">Create Medal</button>
+                <button className="units-management-button" type="submit">Create Award</button>
               </form>
             </details>
           </div>
 
           <form method="get" className="award-filter-bar">
-            <input type="hidden" name="view" value="medals" />
-            <label className="units-management-label">Search medals
-              <input className="units-management-input" name="medalSearch" defaultValue={query.medalSearch ?? ""} />
+            <input type="hidden" name="view" value="awards" />
+            <label className="units-management-label">Search Awards
+              <input className="units-management-input" name="awardSearch" defaultValue={query.awardSearch ?? ""} />
             </label>
             <label className="award-check">
               <input type="checkbox" name="archived" value="true" defaultChecked={showArchived} />
-              Show archived medals
+              Show archived Awards
             </label>
             <button className="units-management-button" type="submit">Apply</button>
           </form>
@@ -225,8 +225,8 @@ export default async function AwardsDashboard({
           </details>
 
           {[
-            { title: "Unit Medals", items: unitFamilies },
-            { title: "Player Medals", items: playerFamilies },
+            { title: "Unit Awards", items: unitFamilies },
+            { title: "Player Awards", items: playerFamilies },
           ].map((section) => (
             <details key={section.title} open className="award-library-section">
               <summary>
@@ -234,7 +234,7 @@ export default async function AwardsDashboard({
                 <span className="award-count">{section.items.length}</span>
               </summary>
               {section.items.length === 0 ? (
-                <p className="units-management-empty">No medals match this view.</p>
+                <p className="units-management-empty">No Awards match this view.</p>
               ) : (
                 <div className="award-medal-list">
                   {section.items.map((family) => (
@@ -243,7 +243,7 @@ export default async function AwardsDashboard({
                         {family.imageRef ? (
                           <Image src={family.imageRef} alt="" width={72} height={72} unoptimized />
                         ) : (
-                          <span aria-label="No medal image">—</span>
+                          <span aria-label="No Award image">—</span>
                         )}
                       </div>
                       <div className="award-medal-main">
@@ -261,13 +261,13 @@ export default async function AwardsDashboard({
                         </div>
                       </div>
                       <details className="award-medal-actions">
-                        <summary>Edit Medal</summary>
+                        <summary>Edit Award</summary>
                         <div className="award-edit-grid">
                           <form action={updateAwardAction} className="award-edit-form">
                             <input type="hidden" name="rootUnitId" value={rootUnitId} />
                             <input type="hidden" name="awardId" value={family.id} />
                             <input type="hidden" name="category" value={family.category} />
-                            <label className="units-management-label">Medal name
+                            <label className="units-management-label">Award name
                               <input className="units-management-input" name="name" defaultValue={family.name} required maxLength={100} />
                             </label>
                             <label className="units-management-label">Description
@@ -278,7 +278,7 @@ export default async function AwardsDashboard({
                             </label>
                             <label className="units-management-label">Award rules
                               <select className="units-management-input" name="possessionPolicy" defaultValue={family.possessionPolicy}>
-                                <option value="COLLECTIBLE">Unique: hold only one of this medal</option>
+                                <option value="COLLECTIBLE">Unique: hold only one of this Award</option>
                                 <option value="EXCLUSIVE">Exclusive: only one variant at a time</option>
                                 <option value="REPEATABLE">Repeatable: hold multiple copies</option>
                               </select>
@@ -340,19 +340,19 @@ export default async function AwardsDashboard({
                               <form action={reactivateAwardAction}>
                                 <input type="hidden" name="rootUnitId" value={rootUnitId} />
                                 <input type="hidden" name="awardId" value={family.id} />
-                                <button className="units-management-button" type="submit">Reactivate Medal</button>
+                                <button className="units-management-button" type="submit">Reactivate Award</button>
                               </form>
                             ) : (
                               <form action={archiveAwardAction}>
                                 <input type="hidden" name="rootUnitId" value={rootUnitId} />
                                 <input type="hidden" name="awardId" value={family.id} />
-                                <button className="units-management-button" type="submit">Archive Medal</button>
+                                <button className="units-management-button" type="submit">Archive Award</button>
                               </form>
                             )}
                             <form action={permanentlyDeleteAwardAction}>
                               <input type="hidden" name="rootUnitId" value={rootUnitId} />
                               <input type="hidden" name="awardId" value={family.id} />
-                              <button className="units-management-danger-button" type="submit">Permanently Delete Medal</button>
+                              <button className="units-management-danger-button" type="submit">Permanently Delete Award</button>
                             </form>
                           </div>
                         </div>
@@ -367,11 +367,11 @@ export default async function AwardsDashboard({
       ) : null}
 
       {view === "boards" && canGrant ? (
-        <section className="award-dashboard-section" aria-labelledby="award-medals-heading">
+        <section className="award-dashboard-section" aria-labelledby="grant-awards-heading">
           <div className="award-section-heading">
             <div>
               <p className="units-eyebrow">Distribution workflow</p>
-              <h2 id="award-medals-heading">Award Medals</h2>
+              <h2 id="grant-awards-heading">Grant Awards</h2>
             </div>
             <form action={createAwardBoardAction} className="award-new-board">
               <input type="hidden" name="unitId" value={unitId} />
@@ -384,7 +384,7 @@ export default async function AwardsDashboard({
           </div>
 
           {draftBoards.length === 0 ? (
-            <p className="units-management-empty">No draft boards. Create a board to start assigning medals.</p>
+            <p className="units-management-empty">No draft boards. Create a board to start assigning Awards.</p>
           ) : (
             <div className="award-board-list">
               {draftBoards.map((board) => (
@@ -401,9 +401,9 @@ export default async function AwardsDashboard({
                     <form action={saveAwardBoardEntryAction} className="award-board-entry-form">
                       <input type="hidden" name="unitId" value={unitId} />
                       <input type="hidden" name="boardId" value={board.id} />
-                      <label className="units-management-label">Medal
+                      <label className="units-management-label">Award
                         <select className="units-management-input" name="awardId" required defaultValue="">
-                          <option value="" disabled>Select medal</option>
+                          <option value="" disabled>Select Award</option>
                           {families.filter((family) => !family.archivedAt).map((family) =>
                             <option key={family.id} value={family.id}>{family.name}</option>
                           )}
@@ -431,7 +431,7 @@ export default async function AwardsDashboard({
 
                   {board.entries.length ? (
                     <table className="award-table">
-                      <thead><tr><th>Recipient</th><th>Medal</th><th>Variant</th><th>Quantity</th></tr></thead>
+                      <thead><tr><th>Recipient</th><th>Award</th><th>Variant</th><th>Quantity</th></tr></thead>
                       <tbody>
                         {board.entries.map((entry) => (
                           <tr key={entry.id}>
@@ -458,7 +458,7 @@ export default async function AwardsDashboard({
                         <input type="hidden" name="unitId" value={unitId} />
                         <input type="hidden" name="boardId" value={board.id} />
                         <button className="units-management-danger-button" type="submit">
-                          Award Medals
+                          Grant Awards
                         </button>
                       </form>
                     ) : null}
@@ -482,17 +482,17 @@ export default async function AwardsDashboard({
             <>
               <form method="get" className="award-filter-bar">
                 <input type="hidden" name="view" value="recipients" />
-                <label className="units-management-label">Medal
+                <label className="units-management-label">Award
                   <select className="units-management-input" name="family" defaultValue={selectedFamilyId}>
                     {families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}
                   </select>
                 </label>
-                <button className="units-management-button" type="submit">Show Medal</button>
+                <button className="units-management-button" type="submit">Show Award</button>
               </form>
               <dl className="award-metrics">
                 <div><dt>Unique recipients</dt><dd>{familyStats.uniqueActiveRecipients}</dd></div>
                 <div><dt>Active awards</dt><dd>{familyStats.activeAwardedInstances}</dd></div>
-                <div><dt>Available medals</dt><dd>{families.filter((family) => !family.archivedAt).length}</dd></div>
+                <div><dt>Available Awards</dt><dd>{families.filter((family) => !family.archivedAt).length}</dd></div>
               </dl>
               <div className="award-variant-distribution">
                 {familyStats.variantDistribution.map((variant) => (

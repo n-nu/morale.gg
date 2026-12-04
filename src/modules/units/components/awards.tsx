@@ -89,7 +89,7 @@ export function PlayerAwardsSection(props: {
       {awards.length === 0 ? (
         <p className="py-3 text-sm text-muted">No Awards have been granted to this Player.</p>
       ) : (
-        <ul aria-label="Player medals" className="relative z-10 mt-3 flex flex-wrap items-start justify-center gap-y-2 px-12 py-2">
+        <ul aria-label="Player Awards" className="relative z-10 mt-3 flex flex-wrap items-start justify-center gap-y-2 px-12 py-2">
           {awards.map((award) => (
             <PlayerAwardMedal key={award.id} award={award} />
           ))}
