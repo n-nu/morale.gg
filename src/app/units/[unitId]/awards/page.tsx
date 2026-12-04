@@ -134,7 +134,7 @@ export default async function AwardsDashboard({
             <li><Link href={`?view=awards`} aria-current={view === "awards" ? "page" : undefined}>Manage Awards</Link></li>
           ) : null}
           {canGrant ? (
-            <li><Link href={`?view=boards`} aria-current={view === "boards" ? "page" : undefined}>Grant Awards</Link></li>
+            <li><Link href={`?view=boards`} aria-current={view === "boards" ? "page" : undefined}>Award Boards</Link></li>
           ) : null}
           <li><Link href={`?view=recipients`} aria-current={view === "recipients" ? "page" : undefined}>Recipients</Link></li>
           <li><Link href={`?view=history`} aria-current={view === "history" ? "page" : undefined}>History</Link></li>
@@ -371,7 +371,7 @@ export default async function AwardsDashboard({
           <div className="award-section-heading">
             <div>
               <p className="units-eyebrow">Distribution workflow</p>
-              <h2 id="grant-awards-heading">Grant Awards</h2>
+              <h2 id="grant-awards-heading">Award Boards</h2>
             </div>
             <form action={createAwardBoardAction} className="award-new-board">
               <input type="hidden" name="unitId" value={unitId} />
